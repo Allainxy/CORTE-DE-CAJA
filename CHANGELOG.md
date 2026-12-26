@@ -11,6 +11,17 @@ El proyecto sigue [versionado semántico](https://semver.org/lang/es/) — `MAYO
 
 ---
 
+## [1.18.2] — 2026-12-26
+
+### 🔒 Security
+
+- **Se quitó "Continuar sin sincronizar" de la pantalla de acceso.** Permitía entrar sin contraseña a los datos guardados en el dispositivo, y lo capturado en ese modo nunca llegaba al servidor. Con la sesión iniciada, la app sigue funcionando sin conexión igual que antes.
+- **Límite de intentos en el inicio de sesión** (nginx, ver `system/nginx-login-limit.conf`).
+- **Copia diaria de la base fuera del servidor** con restic, comprobada al subirla (`system/offsite-backup.sh`).
+- Versión de recursos `2026-12-26a`.
+
+---
+
 ## [1.18.1] — 2026-09-26
 
 ### 🐛 Fixed

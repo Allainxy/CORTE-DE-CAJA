@@ -40,7 +40,6 @@ const LoginScreen = ({ onLogin }) => {
         </form>
         <div className="login-foot">
           <span>OFFLINE-READY · PWA</span>
-          <button className="link-btn" onClick={() => onLogin(null)}>Continuar sin sincronizar →</button>
         </div>
       </div>
     </div>
