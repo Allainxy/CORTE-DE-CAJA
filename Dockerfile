@@ -11,6 +11,8 @@ RUN npm install --omit=dev
 
 # Copia el código del backend
 COPY backend/ ./
+# La regla de traspasos se comparte con la app (backend/lib/clasificacion.js la pide como ../../clasifica.js)
+COPY clasifica.js /clasifica.js
 
 # Carpeta persistente para la BD (volumen en docker-compose)
 RUN mkdir -p /data

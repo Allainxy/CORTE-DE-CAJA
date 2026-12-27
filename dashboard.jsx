@@ -1,44 +1,42 @@
 // dashboard.jsx — Vista principal con resumen del día
-const DashboardView = ({ movs, cats, cajas = [], saldoCaja, setFilterCaja, setActive, openCapture }) => {
+const DashboardView = ({ movs, esTraspaso, cats, cajas = [], saldoCaja, setFilterCaja, setActive, openCapture }) => {
   const today = todayISO();
 
   // afecta_saldo=0 → movimiento informativo que NO mueve caja (ej. gastos de
   // ruta ya descontados de la venta del vendedor). undefined/1 → sí mueve caja.
   const mueveCaja = (m) => (m.afecta_saldo === undefined || m.afecta_saldo === null || Number(m.afecta_saldo) === 1);
 
+  // Ingresos y gastos NO incluyen traspasos entre cuentas; "flujo caja" sí (es dinero que entra o sale)
   const summary = useMemo(() => {
     const todayMovs = movs.filter(m => m.fecha === today);
-    const ingHoy = todayMovs.filter(m => m.tipo === 'INGRESO').reduce((s, m) => s + m.monto, 0);
-    const gasHoy = todayMovs.filter(m => m.tipo === 'GASTO').reduce((s, m) => s + m.monto, 0);
-    // Versión "que mueve caja" (excluye gastos/ingresos con afecta_saldo=0)
-    const ingHoyCaja = todayMovs.filter(m => m.tipo === 'INGRESO' && mueveCaja(m)).reduce((s, m) => s + m.monto, 0);
-    const gasHoyCaja = todayMovs.filter(m => m.tipo === 'GASTO' && mueveCaja(m)).reduce((s, m) => s + m.monto, 0);
+    const hoy = KBotClasif.totales(todayMovs, esTraspaso);
+    const caja = KBotClasif.totales(todayMovs.filter(mueveCaja), esTraspaso);
+    const flujoCaja = Math.round((caja.neto + caja.traspasoEntra - caja.traspasoSale) * 100) / 100;
 
     // Mes en curso
     const mk = monthKey(today);
-    const mesMovs = movs.filter(m => monthKey(m.fecha) === mk);
-    const ingMes = mesMovs.filter(m => m.tipo === 'INGRESO').reduce((s, m) => s + m.monto, 0);
-    const gasMes = mesMovs.filter(m => m.tipo === 'GASTO').reduce((s, m) => s + m.monto, 0);
+    const mes = KBotClasif.totales(movs.filter(m => monthKey(m.fecha) === mk), esTraspaso);
 
     // Mes anterior comparativo
     const prev = new Date(today + 'T12:00:00');
+    prev.setDate(1);
     prev.setMonth(prev.getMonth() - 1);
     const pmk = toLocalMonth(prev);
-    const prevMovs = movs.filter(m => monthKey(m.fecha) === pmk);
-    const ingPrev = prevMovs.filter(m => m.tipo === 'INGRESO').reduce((s, m) => s + m.monto, 0);
-    const gasPrev = prevMovs.filter(m => m.tipo === 'GASTO').reduce((s, m) => s + m.monto, 0);
+    const ant = KBotClasif.totales(movs.filter(m => monthKey(m.fecha) === pmk), esTraspaso);
 
     return {
       todayMovs,
-      ingHoy, gasHoy, netoHoy: ingHoy - gasHoy,
-      // que mueven caja (flujo real)
-      ingHoyCaja, gasHoyCaja, netoHoyCaja: ingHoyCaja - gasHoyCaja,
-      ingMes, gasMes, netoMes: ingMes - gasMes,
-      ingPrev, gasPrev,
-      ingDelta: ingPrev ? ((ingMes - ingPrev) / ingPrev * 100) : 0,
-      gasDelta: gasPrev ? ((gasMes - gasPrev) / gasPrev * 100) : 0,
+      propiosHoy: todayMovs.filter(m => !esTraspaso(m)),
+      ingHoy: hoy.ingreso, gasHoy: hoy.gasto, netoHoy: hoy.neto,
+      traspasoEntra: hoy.traspasoEntra, traspasoSale: hoy.traspasoSale,
+      // que mueven caja: gasto sin traspasos; el flujo sí los cuenta
+      ingHoyCaja: caja.ingreso, gasHoyCaja: caja.gasto, netoHoyCaja: flujoCaja,
+      ingMes: mes.ingreso, gasMes: mes.gasto, netoMes: mes.neto,
+      ingPrev: ant.ingreso, gasPrev: ant.gasto,
+      ingDelta: ant.ingreso ? ((mes.ingreso - ant.ingreso) / ant.ingreso * 100) : 0,
+      gasDelta: ant.gasto ? ((mes.gasto - ant.gasto) / ant.gasto * 100) : 0,
     };
-  }, [movs, today]);
+  }, [movs, today, esTraspaso]);
 
   // Mini sparkline últimos 14 días
   const spark = useMemo(() => {
@@ -47,12 +45,11 @@ const DashboardView = ({ movs, cats, cajas = [], saldoCaja, setFilterCaja, setAc
       const d = new Date();
       d.setDate(d.getDate() - i);
       const iso = toLocalISO(d);
-      const ing = movs.filter(m => m.fecha === iso && m.tipo === 'INGRESO').reduce((s, m) => s + m.monto, 0);
-      const gas = movs.filter(m => m.fecha === iso && m.tipo === 'GASTO').reduce((s, m) => s + m.monto, 0);
-      days.push({ iso, ing, gas, neto: ing - gas });
+      const t = KBotClasif.totales(movs.filter(m => m.fecha === iso), esTraspaso);
+      days.push({ iso, ing: t.ingreso, gas: t.gasto, neto: t.neto });
     }
     return days;
-  }, [movs]);
+  }, [movs, esTraspaso]);
 
   // Saldos por caja activa
   const cajasResumen = useMemo(() => {
@@ -75,7 +72,7 @@ const DashboardView = ({ movs, cats, cajas = [], saldoCaja, setFilterCaja, setAc
   // Top categorías del mes
   const topCats = useMemo(() => {
     const mk = monthKey(today);
-    const mesMovs = movs.filter(m => monthKey(m.fecha) === mk);
+    const mesMovs = movs.filter(m => monthKey(m.fecha) === mk && !esTraspaso(m));
     const byCat = {};
     mesMovs.forEach(m => {
       const k = m.tipo + '|' + m.categoria;
@@ -89,7 +86,7 @@ const DashboardView = ({ movs, cats, cajas = [], saldoCaja, setFilterCaja, setAc
       })
       .sort((a, b) => b.total - a.total)
       .slice(0, 6);
-  }, [movs, cats, today]);
+  }, [movs, cats, today, esTraspaso]);
 
   const recientes = useMemo(() => {
     return [...movs].sort((a, b) => (b.fecha + b.id).localeCompare(a.fecha + a.id)).slice(0, 8);
@@ -131,6 +128,12 @@ const DashboardView = ({ movs, cats, cajas = [], saldoCaja, setFilterCaja, setAc
                   <div style={{ fontSize: 9, opacity: 0.6, marginTop: 1 }}>mueve caja: {fmtMXN(summary.gasHoyCaja)}</div>
                 )}
               </div>
+              {(summary.traspasoEntra > 0 || summary.traspasoSale > 0) && (
+                <div title="Dinero que se movió entre cuentas: no es ingreso ni gasto">
+                  <div style={{ fontSize: 10, opacity: 0.7 }}>⇄ TRASPASOS</div>
+                  <div className="mono" style={{ fontSize: 13, fontWeight: 700 }}>+{fmtMXN(summary.traspasoEntra)} / −{fmtMXN(summary.traspasoSale)}</div>
+                </div>
+              )}
               <div style={{ borderLeft: '1px solid rgba(255,255,255,0.2)', paddingLeft: 18 }}>
                 <div style={{ fontSize: 10, opacity: 0.7 }}>NETO DEL DÍA</div>
                 <div className="mono" style={{ fontSize: 20, fontWeight: 800, color: summary.netoHoy >= 0 ? 'var(--green, #2EC27E)' : '#FF8B7A' }}>
@@ -209,13 +212,13 @@ const DashboardView = ({ movs, cats, cajas = [], saldoCaja, setFilterCaja, setAc
         <BotanaCard className="kpi kpi-ing" accent="var(--green)">
           <div className="kpi-label">INGRESOS HOY</div>
           <div className="kpi-value mono">{fmtMXN(summary.ingHoy)}</div>
-          <div className="kpi-sub">{summary.todayMovs.filter(m => m.tipo === 'INGRESO').length} movimientos</div>
+          <div className="kpi-sub">{summary.propiosHoy.filter(m => m.tipo === 'INGRESO').length} movimientos</div>
         </BotanaCard>
         <BotanaCard className="kpi kpi-gas" accent="var(--red)">
           <div className="kpi-label">GASTOS HOY</div>
           <div className="kpi-value mono">{fmtMXN(summary.gasHoy)}</div>
           <div className="kpi-sub">
-            {summary.todayMovs.filter(m => m.tipo === 'GASTO').length} movimientos
+            {summary.propiosHoy.filter(m => m.tipo === 'GASTO').length} movimientos
             {summary.gasHoy !== summary.gasHoyCaja && (
               <span style={{ display: 'block', opacity: 0.7, fontSize: '0.85em', marginTop: 2 }}>
                 mueve caja: {fmtMXN(summary.gasHoyCaja)}
@@ -227,7 +230,12 @@ const DashboardView = ({ movs, cats, cajas = [], saldoCaja, setFilterCaja, setAc
           <div className="kpi-label">NETO HOY</div>
           <div className="kpi-value mono">{summary.netoHoy >= 0 ? '+' : ''}{fmtMXN(summary.netoHoy)}</div>
           <div className="kpi-sub">
-            {summary.netoHoy >= 0 ? 'GANANCIA' : 'PÉRDIDA'} EN CAJA
+            {summary.netoHoy >= 0 ? 'GANANCIA' : 'PÉRDIDA'} · SIN TRASPASOS
+            {(summary.traspasoEntra > 0 || summary.traspasoSale > 0) && (
+              <span style={{ display: 'block', opacity: 0.7, fontSize: '0.85em', marginTop: 2 }}>
+                ⇄ traspasos: +{fmtMXN(summary.traspasoEntra)} / −{fmtMXN(summary.traspasoSale)}
+              </span>
+            )}
             {summary.netoHoy !== summary.netoHoyCaja && (
               <span style={{ display: 'block', opacity: 0.7, fontSize: '0.85em', marginTop: 2 }}>
                 flujo caja: {summary.netoHoyCaja >= 0 ? '+' : ''}{fmtMXN(summary.netoHoyCaja)}

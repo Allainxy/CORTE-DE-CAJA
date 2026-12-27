@@ -341,6 +341,8 @@ function ReportsView() {
       ['# Operaciones venta', data.kpis.ventas_count, data.kpis.ventas_count_prev, ''],
       ['Ticket promedio', data.kpis.ticket_promedio, '', ''],
       ['# Movimientos', data.kpis.movs_count, '', ''],
+      ['Traspasos que entran (no cuentan como ingreso)', data.kpis.traspaso_entra, '', ''],
+      ['Traspasos que salen (no cuentan como gasto)', data.kpis.traspaso_sale, '', ''],
       ['Cortes ruta', data.kpis.cortes_count, '', ''],
       ['Devoluciones', data.kpis.devoluciones_total, '', ''],
       ['Diferencias absolutas', data.kpis.diferencias_abs_total, '', '']
@@ -539,6 +541,12 @@ function KpiSection({ data }) {
   const arrow = (v) => v > 0.5 ? '▲' : v < -0.5 ? '▼' : '•';
 
   return (
+    <React.Fragment>
+    {(k.traspaso_entra > 0 || k.traspaso_sale > 0) && (
+      <div style={{ fontSize: 12, color: 'var(--ink-soft)', margin: '0 0 8px' }}>
+        ⇄ Ingresos y gastos no incluyen traspasos entre cuentas: entran {fmtMXN(k.traspaso_entra)} · salen {fmtMXN(k.traspaso_sale)}
+      </div>
+    )}
     <div className="rp-kpi-grid">
       <div className="rp-kpi ingresos">
         <div className="lbl">💵 Ingresos</div>
@@ -623,6 +631,7 @@ function KpiSection({ data }) {
         </div>
       </div>
     </div>
+    </React.Fragment>
   );
 }
 

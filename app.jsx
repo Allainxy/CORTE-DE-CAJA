@@ -20,6 +20,10 @@ function App() {
   const [cajas, setCajas] = useState([]);
   const [misCajas, setMisCajas] = useState([]); // ids de cajas que el user puede usar (vacío = todas)
   const [budgets, setBudgets] = useState({});
+  // Clasificación del Reporte Financiero: dice qué categorías son traspasos (llega con la sincronización)
+  const [clasif, setClasif] = useState(() => { try { return JSON.parse(localStorage.getItem('kbot_finrep_clasif') || 'null'); } catch (_) { return null; } });
+  const guardarClasif = (v) => { setClasif(v); try { localStorage.setItem('kbot_finrep_clasif', JSON.stringify(v)); } catch (_) {} };
+  const esTraspaso = useMemo(() => KBotClasif.detector(cats, groups, clasif), [cats, groups, clasif]);
   const [filterCaja, setFilterCaja] = useState('all'); // 'all' o un id de caja
   const [active, setActive] = useState('dashboard');
   const [captureOpen, setCaptureOpen] = useState(false);
@@ -119,6 +123,7 @@ function App() {
           await KBotDB.bulkPut('budgets', r.budgets);
         }
         if (Array.isArray(r.misCajas)) setMisCajas(r.misCajas);
+        if (r.finrep_classification !== undefined) guardarClasif(r.finrep_classification);
         setMovs(await KBotDB.getAll('movs'));
         setCats(await KBotDB.getAll('cats'));
         setGroups(await KBotDB.getAll('groups'));
@@ -528,14 +533,14 @@ function App() {
         <TopBar installEvt={installEvt} onInstall={promptInstall} movsCount={filteredMovs.length} user={user} onLogout={handleLogout} syncing={syncing}
           cajas={cajas} filterCaja={filterCaja} setFilterCaja={setFilterCaja} />
         <RestoreNotice user={user} />
-        {active === 'dashboard' && <DashboardView movs={filteredMovs} cats={cats} cajas={cajas} saldoCaja={saldoCaja} setFilterCaja={setFilterCaja} setActive={setActive} openCapture={openCapture} />}
-        {active === 'movs' && <MovsListView movs={filteredMovs} cats={cats} cajas={cajas} onEdit={editMov} onDelete={deleteMov} user={user} />}
-        {active === 'diario' && <DailyView movs={filteredMovs} cats={cats} cajas={cajas} />}
+        {active === 'dashboard' && <DashboardView movs={filteredMovs} esTraspaso={esTraspaso} cats={cats} cajas={cajas} saldoCaja={saldoCaja} setFilterCaja={setFilterCaja} setActive={setActive} openCapture={openCapture} />}
+        {active === 'movs' && <MovsListView movs={filteredMovs} esTraspaso={esTraspaso} cats={cats} cajas={cajas} onEdit={editMov} onDelete={deleteMov} user={user} />}
+        {active === 'diario' && <DailyView movs={filteredMovs} esTraspaso={esTraspaso} cats={cats} cajas={cajas} />}
         {active === 'cajas' && <CajasView cajas={cajas} movs={movs} user={user} saldoCaja={saldoCaja}
           addCaja={addCaja} updateCaja={updateCaja} archivarCaja={archivarCaja} deleteCaja={deleteCaja}
           onTransferClick={() => setTransferOpen(true)} setFilterCaja={setFilterCaja} setActive={setActive} openCapture={openCapture} />}
         {active === 'reportes' && <ReportsView movs={filteredMovs} cats={cats} groups={groups} />}
-        {active === 'finrep' && <FinrepView movs={filteredMovs} cats={cats} groups={groups} cajas={cajas} user={user} />}
+        {active === 'finrep' && <FinrepView movs={filteredMovs} cats={cats} groups={groups} cajas={cajas} user={user} clasif={clasif} onClasif={guardarClasif} />}
         {active === 'categorias' && <CategoriasView cats={cats} movs={movs} groups={groups} user={user} addCategory={addCategory} deleteCategory={deleteCategory} updateCategory={updateCategory} addGroup={addGroup} deleteGroup={deleteGroup} updateGroup={updateGroup} reorderGroup={reorderGroup} budgets={budgets} setBudget={setBudget} />}
         {active === 'usuarios' && user?.rol === 'admin' && <UsersView cajas={cajas} user={user} />}
         {active === 'arqueo' && <ArqueoView cajas={cajas} user={user} saldoCaja={saldoCaja} />}
@@ -545,46 +550,9 @@ function App() {
         {active === 'viaticos' && <ViaticosView cajas={cajas} user={user} refreshAll={refreshAll} />}
         {active === 'nomina' && <NominaView refreshAll={refreshAll} user={user} />}
         {active === 'backup' && user?.rol === 'admin' && <BackupView user={user} />}
-        {active === 'importar' && user?.rol === 'admin' && <ImportExportView user={user} onImported={async () => {
-          // Re-pull para actualizar movs, cajas, cats, groups
-          if (KBotAPI.enabled() && KBotAPI.token()) {
-            try {
-              setSyncing(true);
-              const r = await KBotAPI.pull();
-              if (r) {
-                if (r.movs?.length) {
-                  const live = r.movs.filter(x => !x.deleted);
-                  const dead = r.movs.filter(x => x.deleted).map(x => x.id);
-                  await KBotDB.bulkPut('movs', live);
-                  for (const id of dead) await KBotDB.del('movs', id);
-                }
-                if (r.cats?.length) {
-                  const live = r.cats.filter(x => !x.deleted);
-                  const dead = r.cats.filter(x => x.deleted).map(x => x.id);
-                  await KBotDB.bulkPut('cats', live);
-                  for (const id of dead) await KBotDB.del('cats', id);
-                }
-                if (r.groups?.length) {
-                  const live = r.groups.filter(x => !x.deleted);
-                  const dead = r.groups.filter(x => x.deleted).map(x => x.id);
-                  await KBotDB.bulkPut('groups', live);
-                  for (const id of dead) await KBotDB.del('groups', id);
-                }
-                if (r.cajas?.length) {
-                  const live = r.cajas.filter(x => !x.deleted);
-                  const dead = r.cajas.filter(x => x.deleted).map(x => x.id);
-                  await KBotDB.bulkPut('cajas', live);
-                  for (const id of dead) await KBotDB.del('cajas', id);
-                }
-                setMovs(await KBotDB.getAll('movs'));
-                setCats(await KBotDB.getAll('cats'));
-                setGroups(await KBotDB.getAll('groups'));
-                setCajas(await KBotDB.getAll('cajas'));
-              }
-            } catch (e) { console.warn(e); }
-            setSyncing(false);
-          }
-        }} />}
+        {active === 'importar' && (user?.rol === 'admin' || user?.rol === 'gerente') && (
+          <ImportExportView user={user} onImported={refreshAll} />
+        )}
       </main>
       <BottomNav active={active} setActive={handleSetActive} onAddClick={() => openCapture('INGRESO')} user={user} onLogout={handleLogout} />
       <FloatingCaptureButton onClick={() => openCapture('INGRESO')} user={user} />

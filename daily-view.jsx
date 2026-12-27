@@ -83,7 +83,7 @@ function dvEnsureXLSX() {
   });
 }
 
-const DailyView = ({ movs = [], cats = [], cajas = [] }) => {
+const DailyView = ({ movs = [], esTraspaso, cats = [], cajas = [] }) => {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [cajaFilter, setCajaFilter] = useState('');
@@ -129,7 +129,7 @@ const DailyView = ({ movs = [], cats = [], cajas = [] }) => {
     const byDay = {};
     filtered.forEach(m => {
       const f = m.fecha || 'sin-fecha';
-      if (!byDay[f]) byDay[f] = { fecha: f, cats: {}, ingresos: 0, egresos: 0, info: {}, infoTotal: 0, infoCount: 0 };
+      if (!byDay[f]) byDay[f] = { fecha: f, cats: {}, ingresos: 0, egresos: 0, info: {}, infoTotal: 0, infoCount: 0, trasp: {}, entra: 0, sale: 0 };
       const d = byDay[f];
       const cat = m.categoria || 'SIN CATEGORÍA';
       const monto = Number(m.monto) || 0;
@@ -144,6 +144,15 @@ const DailyView = ({ movs = [], cats = [], cajas = [] }) => {
         return;
       }
 
+      // Traspaso entre cuentas: ni ingreso ni egreso, va en su propio bloque
+      if (esTraspaso(m)) {
+        const t = d.trasp[cat] || (d.trasp[cat] = { categoria: cat, entra: 0, sale: 0, count: 0 });
+        if (m.tipo === 'INGRESO') { t.entra += monto; d.entra += monto; }
+        else { t.sale += monto; d.sale += monto; }
+        t.count++;
+        return;
+      }
+
       if (!d.cats[cat]) d.cats[cat] = { categoria: cat, ingresos: 0, egresos: 0, count: 0 };
       if (m.tipo === 'INGRESO') { d.cats[cat].ingresos += monto; d.ingresos += monto; }
       else { d.cats[cat].egresos += monto; d.egresos += monto; }
@@ -155,19 +164,23 @@ const DailyView = ({ movs = [], cats = [], cajas = [] }) => {
         ...d,
         neto: d.ingresos - d.egresos,
         lineas: Object.values(d.cats).sort((a, b) => (b.ingresos + b.egresos) - (a.ingresos + a.egresos)),
-        infoLineas: Object.values(d.info).sort((a, b) => b.monto - a.monto)
+        infoLineas: Object.values(d.info).sort((a, b) => b.monto - a.monto),
+        traspLineas: Object.values(d.trasp).sort((a, b) => (b.entra + b.sale) - (a.entra + a.sale))
       }));
-  }, [filtered]);
+  }, [filtered, esTraspaso]);
 
   const grand = useMemo(() => {
-    let ing = 0, gas = 0, info = 0, infoCount = 0;
-    filtered.forEach(m => {
-      const v = Number(m.monto) || 0;
-      if (noAfecta(m)) { info += v; infoCount++; return; }
-      if (m.tipo === 'INGRESO') ing += v; else gas += v;
-    });
-    return { ing, gas, neto: ing - gas, info, infoCount, dias: dias.length, count: filtered.length };
-  }, [filtered, dias]);
+    const cuentan = filtered.filter(m => !noAfecta(m));
+    const t = KBotClasif.totales(cuentan, esTraspaso);
+    const fuera = filtered.filter(noAfecta);
+    const info = fuera.reduce((s, m) => s + (Number(m.monto) || 0), 0);
+    return {
+      ing: t.ingreso, gas: t.gasto, neto: t.neto, entra: t.traspasoEntra, sale: t.traspasoSale,
+      // cuánto cambió el dinero, contando traspasos
+      movido: Math.round((t.neto + t.traspasoEntra - t.traspasoSale) * 100) / 100,
+      info, infoCount: fuera.length, dias: dias.length, count: filtered.length
+    };
+  }, [filtered, dias, esTraspaso]);
 
   const dayHeading = (iso) => {
     if (iso === todayISO()) return 'HOY · ' + fmtDateLong(iso);
@@ -192,11 +205,16 @@ const DailyView = ({ movs = [], cats = [], cajas = [] }) => {
 
     const aoa = [];
     if (cajaSeleccionada) aoa.push(['CAJA', cajaSeleccionada.nombre]);
-    aoa.push(['SALDO MOVIMIENTOS', '', '', '', grand.neto]);
+    aoa.push(['RESULTADO (sin traspasos)', '', '', '', grand.neto]);
     aoa.push(['TOTAL EGRESOS', '', '', '', -grand.gas]);
     aoa.push(['TOTAL INGRESOS', '', '', '', grand.ing]);
+    if (grand.entra || grand.sale) {
+      aoa.push(['TRASPASOS QUE ENTRAN', '', '', '', grand.entra]);
+      aoa.push(['TRASPASOS QUE SALEN', '', '', '', -grand.sale]);
+      aoa.push(['MOVIMIENTO DE DINERO', '', '', '', grand.movido]);
+    }
     aoa.push([]);
-    aoa.push(['MES', 'SEMANA', 'FECHA', 'CONCEPTO', 'INGRESOS', 'EGRESOS']);
+    aoa.push(['MES', 'SEMANA', 'FECHA', 'CONCEPTO', 'INGRESOS', 'EGRESOS', 'TRASPASO ENTRA', 'TRASPASO SALE']);
     dias.forEach(d => {
       d.lineas.forEach(l => {
         aoa.push([
@@ -209,11 +227,14 @@ const DailyView = ({ movs = [], cats = [], cajas = [] }) => {
         ]);
       });
       aoa.push(['', '', '', 'SUBTOTAL ' + d.fecha, d.ingresos, d.egresos]);
+      d.traspLineas.forEach(l => {
+        aoa.push([mesNombre(d.fecha), semanaDelMes(d.fecha), d.fecha, 'TRASPASO · ' + (l.categoria === KBotClasif.TRANSFERENCIA ? 'Transferencia' : l.categoria), '', '', l.entra || '', l.sale || '']);
+      });
       aoa.push([]);
     });
 
     const ws = XLSX.utils.aoa_to_sheet(aoa);
-    ws['!cols'] = [{ wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 40 }, { wch: 16 }, { wch: 16 }];
+    ws['!cols'] = [{ wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 40 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 16 }];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Resumen por día');
     const ts = new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', '');
@@ -234,6 +255,9 @@ const DailyView = ({ movs = [], cats = [], cajas = [] }) => {
           <span className="pill pill-ing">+{fmtMXN(grand.ing)}</span>
           <span className="pill pill-gas">−{fmtMXN(grand.gas)}</span>
           <span className={'pill pill-net ' + (grand.neto >= 0 ? 'pos' : 'neg')}>= {fmtMXN(grand.neto)}</span>
+          {(grand.entra > 0 || grand.sale > 0) && (
+            <span className="pill" title="Traspasos entre cuentas: no son ingreso ni gasto">⇄ +{fmtMXN(grand.entra)} / −{fmtMXN(grand.sale)}</span>
+          )}
           <button className="btn-ghost btn-export" onClick={exportXLSX} disabled={exporting} style={{ marginLeft: 8 }}
             title="Exportar el resumen a Excel">
             {exporting ? '⏳ GENERANDO…' : '📊 EXPORTAR EXCEL'}
@@ -242,11 +266,14 @@ const DailyView = ({ movs = [], cats = [], cajas = [] }) => {
       </header>
 
       <div className="dv-band">
-        <span className="dv-band-main">SALDO MOVIMIENTOS</span>
+        <span className="dv-band-main">RESULTADO</span>
         <span className={'dv-band-main ' + (grand.neto >= 0 ? 'dv-pos' : 'dv-neg')}>{fmtMXN(grand.neto)}</span>
         <span className="dv-band-kv">TOTAL INGRESOS <b className="dv-pos">{fmtMXN(grand.ing)}</b></span>
         <span className="dv-band-kv">TOTAL EGRESOS <b className="dv-neg">{fmtMXN(grand.gas)}</b></span>
         <span className="dv-band-kv">{grand.count} movimientos</span>
+        {(grand.entra > 0 || grand.sale > 0) && (
+          <span className="dv-band-kv">⇄ TRASPASOS <b>+{fmtMXN(grand.entra)} / −{fmtMXN(grand.sale)}</b> · MOVIMIENTO DE DINERO <b>{fmtMXN(grand.movido)}</b></span>
+        )}
         {cajaSeleccionada && <span className="dv-band-kv" style={{ fontWeight: 700 }}>🏦 {cajaSeleccionada.nombre}</span>}
         {grand.infoCount > 0 && <span className="dv-band-kv" style={{ opacity: 0.7 }}>+{grand.infoCount} no afecta saldo ({fmtMXN(grand.info)})</span>}
       </div>
@@ -282,6 +309,7 @@ const DailyView = ({ movs = [], cats = [], cajas = [] }) => {
               <span className="dv-pos">+{fmtMXN(d.ingresos)}</span>
               <span className="dv-neg">−{fmtMXN(d.egresos)}</span>
               <span>= {fmtMXN(d.neto)}</span>
+              {(d.entra > 0 || d.sale > 0) && <span style={{ opacity: 0.6 }}>⇄ +{fmtMXN(d.entra)} / −{fmtMXN(d.sale)}</span>}
             </span>
           </div>
           <div className="dv-rowhead">
@@ -308,6 +336,28 @@ const DailyView = ({ movs = [], cats = [], cajas = [] }) => {
             <div className="dv-num dv-pos">+{fmtMXN(d.ingresos)}</div>
             <div className="dv-num dv-neg">−{fmtMXN(d.egresos)}</div>
           </div>
+          {d.traspLineas.length > 0 && (
+            <div className="dv-info">
+              <div className="dv-info-head">
+                ⇄ TRASPASOS ENTRE CUENTAS
+                <span className="dv-info-note">dinero que solo cambia de cuenta: no es ingreso ni gasto</span>
+              </div>
+              {d.traspLineas.map(l => {
+                const c = catMap[l.categoria];
+                return (
+                  <div key={l.categoria} className="dv-row dv-info-row">
+                    <div className="dv-cat">
+                      <span className="dv-dot" style={{ background: c?.color || '#888' }}>{c?.icon || '⇄'}</span>
+                      <span className="dv-cat-name">{l.categoria === KBotClasif.TRANSFERENCIA ? 'Transferencia' : l.categoria}</span>
+                      <span className="dv-count">×{l.count}</span>
+                    </div>
+                    <div className={'dv-num dv-info-amt ' + (l.entra ? '' : 'zero')}>{l.entra ? '+' + fmtMXN(l.entra) : '—'}</div>
+                    <div className={'dv-num dv-info-amt ' + (l.sale ? '' : 'zero')}>{l.sale ? '−' + fmtMXN(l.sale) : '—'}</div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
           {d.infoLineas && d.infoLineas.length > 0 && (
             <div className="dv-info">
               <div className="dv-info-head">

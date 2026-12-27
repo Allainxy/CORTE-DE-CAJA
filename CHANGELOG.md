@@ -11,6 +11,30 @@ El proyecto sigue [versionado semántico](https://semver.org/lang/es/) — `MAYO
 
 ---
 
+## [1.19.0] — 2026-12-26
+
+### ✨ Added
+
+- **El gerente puede importar desde Excel**, confirmando con su PIN. Crear cuentas o grupos nuevos y revertir una importación sigue siendo solo del administrador.
+- La importación **avisa si el archivo ya se subió**, enseña cuáles movimientos ya están y no los repite, salvo que se pida.
+- La plantilla de importación se descarga desde la propia pantalla (el enlace anterior no existía).
+
+### 🐛 Fixed
+
+- **Los traspasos entre cuentas ya no se cuentan como ingreso ni como gasto** en Caja del día, Movimientos, Resumen por día e Inteligencia. Se muestran aparte. Cuenta como traspaso lo que en el Reporte Financiero está en «Transferencias / Otros» y todo lo hecho con el botón Transferir. Los saldos de las cuentas no cambian.
+- El importador **acepta las celdas de fecha normales de Excel**, fechas con año de dos dígitos y montos como `1.500,75`; antes rechazaba las filas o guardaba 1.50.
+- Una cuenta creada al importar arranca en la fecha de su primer movimiento, para que el saldo cuadre.
+- Revertir una importación ya no borra cuentas, categorías o grupos que otros movimientos o módulos usan.
+- El guardado usa los datos que leyó el servidor, no los que envíe el navegador.
+- En Caja del día, el comparativo con el mes anterior ya no falla los días 29 a 31.
+- Versión de recursos `2026-12-26c`.
+
+### 🔒 Security
+
+- La exportación de datos queda reservada al administrador también en el servidor.
+
+---
+
 ## [1.18.3] — 2026-12-26
 
 ### 🐛 Fixed

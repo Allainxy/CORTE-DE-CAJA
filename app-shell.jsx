@@ -393,9 +393,11 @@ const NAV = [
   { id: 'finrep', label: 'Reporte Financiero', icon: 'chart' },
   { id: 'categorias', label: 'Categorías', icon: 'tag' },
   { id: 'usuarios', label: 'Usuarios', icon: 'users', adminOnly: true },
-  { id: 'importar', label: 'Importar/Exportar', icon: 'database', adminOnly: true },
+  { id: 'importar', label: 'Importar/Exportar', icon: 'database', adminOnly: true, gerente: true },
   { id: 'backup', label: 'Backup', icon: 'shield', adminOnly: true },
 ];
+// adminOnly: solo admin, salvo las marcadas también para gerente
+const puedeVer = (n, user) => !n.adminOnly || user?.rol === 'admin' || (n.gerente && user?.rol === 'gerente');
 
 function NavIcon({ name }) {
   const common = { width: 22, height: 22, fill: 'none', stroke: 'currentColor', strokeWidth: 2.4, strokeLinecap: 'round', strokeLinejoin: 'round' };
@@ -432,7 +434,7 @@ function Sidebar({ active, setActive, onAddClick, user, onLogout }) {
         </div>
       </div>
       <nav className="sidebar-nav">
-        {NAV.filter(n => !n.adminOnly || user?.rol === 'admin').map(n => (
+        {NAV.filter(n => puedeVer(n, user)).map(n => (
           <button
             key={n.id}
             className={'nav-item ' + (active === n.id ? 'active' : '')}
@@ -487,7 +489,7 @@ function Sidebar({ active, setActive, onAddClick, user, onLogout }) {
 }
 
 function BottomNav({ active, setActive, onAddClick, user, onLogout }) {
-  const items = NAV.filter(n => n.id !== 'capturar' && (!n.adminOnly || user?.rol === 'admin'));
+  const items = NAV.filter(n => n.id !== 'capturar' && puedeVer(n, user));
   const canCapture = user?.rol !== 'consulta';
   const [showMore, setShowMore] = React.useState(false);
   // Bottom-nav: Caja del día · Movimientos · ➕ · Cajas · Más

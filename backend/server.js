@@ -5,9 +5,9 @@ const Database = require('better-sqlite3');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const path = require('path');
-const multer = require('multer');
 const XLSX = require('xlsx');
 const { round2, clampUpdatedAt } = require('./lib/money');
+const { leerClasificacion, detectorDeBD, totales } = require('./lib/clasificacion');
 
 const PORT = process.env.PORT || 3001;
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -1121,427 +1121,11 @@ app.get('/api/users/:id/cajas', auth, requireAdmin, (req, res) => {
 });
 
 // ---------- IMPORT / EXPORT ----------
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 25 * 1024 * 1024 }, // 25 MB
-  fileFilter: (_req, file, cb) => {
-    const ext = (file.originalname || '').toLowerCase().match(/\.([^.]+)$/)?.[1] || '';
-    if (['xlsx', 'xls', 'csv'].includes(ext)) return cb(null, true);
-    cb(new Error('Tipo de archivo no permitido. Solo se aceptan .xlsx, .xls o .csv'));
-  }
-});
-
-// Helper: parsear fecha en varios formatos a YYYY-MM-DD
-function parseFecha(v) {
-  if (!v) return null;
-  if (v instanceof Date) {
-    const y = v.getFullYear();
-    const m = String(v.getMonth() + 1).padStart(2, '0');
-    const d = String(v.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-  }
-  const s = String(v).trim();
-  // YYYY-MM-DD
-  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if (m) return `${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`;
-  // DD/MM/YYYY
-  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-  if (m) return `${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;
-  // Excel serial (número) — los lee XLSX como Date si cellDates:true
-  if (!isNaN(s)) {
-    const excelEpoch = new Date(Date.UTC(1899, 11, 30));
-    const ms = excelEpoch.getTime() + parseFloat(s) * 86400000;
-    const d = new Date(ms);
-    if (!isNaN(d.getTime())) {
-      return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}-${String(d.getUTCDate()).padStart(2,'0')}`;
-    }
-  }
-  return null;
-}
-
-// Helper: normalizar texto (uppercase, trim)
-function norm(s) { return (s == null ? '' : String(s)).trim(); }
-
-// Parsear archivo Excel/CSV a estructura canónica
-function parseImportFile(buffer, filename) {
-  const ext = filename.toLowerCase().match(/\.([^.]+)$/)?.[1] || 'xlsx';
-  let workbook;
-  if (ext === 'csv') {
-    const txt = buffer.toString('utf8');
-    workbook = XLSX.read(txt, { type: 'string', cellDates: true });
-  } else {
-    workbook = XLSX.read(buffer, { type: 'buffer', cellDates: true });
-  }
-
-  const result = { movs: [], cats: [], cajas: [], groups: [], warnings: [] };
-
-  // Buscar hoja MOVIMIENTOS (case-insensitive)
-  const findSheet = (names) => {
-    for (const sn of workbook.SheetNames) {
-      if (names.includes(sn.toUpperCase())) return workbook.Sheets[sn];
-    }
-    return null;
-  };
-
-  // MOVIMIENTOS (la única realmente obligatoria)
-  const sMovs = findSheet(['MOVIMIENTOS', 'MOVS', 'MOVIMIENTO']);
-  if (!sMovs) {
-    // Si solo hay 1 hoja y no se llama así, asumimos que es la principal
-    if (workbook.SheetNames.length === 1) {
-      const onlySheet = workbook.Sheets[workbook.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json(onlySheet, { defval: '', raw: false });
-      rows.forEach((r, idx) => {
-        const m = parseRowMov(r, idx + 2, result.warnings);
-        if (m) result.movs.push(m);
-      });
-    } else {
-      result.warnings.push('No se encontró hoja MOVIMIENTOS y hay varias hojas. Nombra la principal como "MOVIMIENTOS".');
-    }
-  } else {
-    const rows = XLSX.utils.sheet_to_json(sMovs, { defval: '', raw: false });
-    rows.forEach((r, idx) => {
-      const m = parseRowMov(r, idx + 2, result.warnings);
-      if (m) result.movs.push(m);
-    });
-  }
-
-  const sCats = findSheet(['CATEGORIAS', 'CATEGORIAS', 'CATS']);
-  if (sCats) {
-    const rows = XLSX.utils.sheet_to_json(sCats, { defval: '', raw: false });
-    rows.forEach(r => {
-      const nombre = norm(r.nombre || r.NOMBRE);
-      const tipo = norm(r.tipo || r.TIPO).toUpperCase();
-      if (!nombre || !['INGRESO','GASTO'].includes(tipo)) return;
-      result.cats.push({
-        nombre, tipo,
-        grupo: norm(r.grupo || r.GRUPO) || null,
-        icon: norm(r.icono || r.ICONO || r.icon) || '📌',
-        color: norm(r.color || r.COLOR) || '#6B7280'
-      });
-    });
-  }
-
-  const sCajas = findSheet(['CAJAS', 'CAJA']);
-  if (sCajas) {
-    const rows = XLSX.utils.sheet_to_json(sCajas, { defval: '', raw: false });
-    rows.forEach(r => {
-      const nombre = norm(r.nombre || r.NOMBRE);
-      const tipo = norm(r.tipo || r.TIPO).toUpperCase();
-      if (!nombre || !['EFECTIVO','BANCO','CREDITO'].includes(tipo)) return;
-      const negTxt = norm(r.permite_negativo || r.PERMITE_NEGATIVO).toUpperCase();
-      result.cajas.push({
-        nombre, tipo,
-        banco: norm(r.banco || r.BANCO) || null,
-        numero: norm(r.numero || r.NUMERO) || null,
-        saldo_inicial: parseFloat(r.saldo_inicial || r.SALDO_INICIAL || 0) || 0,
-        fecha_inicial: parseFecha(r.fecha_inicial || r.FECHA_INICIAL) || new Date().toISOString().slice(0,10),
-        permite_negativo: tipo === 'CREDITO' ? 1 : (negTxt === 'SI' ? 1 : 0)
-      });
-    });
-  }
-
-  const sGroups = findSheet(['GRUPOS', 'GRUPO', 'GROUPS']);
-  if (sGroups) {
-    const rows = XLSX.utils.sheet_to_json(sGroups, { defval: '', raw: false });
-    rows.forEach(r => {
-      const nombre = norm(r.nombre || r.NOMBRE);
-      const tipo = norm(r.tipo || r.TIPO).toUpperCase();
-      if (!nombre || !['INGRESO','GASTO'].includes(tipo)) return;
-      result.groups.push({
-        nombre, tipo,
-        orden: parseInt(r.orden || r.ORDEN || 0) || 0
-      });
-    });
-  }
-
-  if (result.movs.length > 50000) {
-    const err = new Error(`El archivo contiene ${result.movs.length} movimientos válidos; el máximo permitido por importación es 50000. Divide el archivo en partes más pequeñas.`);
-    err.statusCode = 400;
-    throw err;
-  }
-
-  return result;
-}
-
-function parseRowMov(r, rowIdx, warnings) {
-  const fecha = parseFecha(r.fecha || r.FECHA);
-  const tipo = norm(r.tipo || r.TIPO).toUpperCase();
-  const categoria = norm(r.categoria || r.CATEGORIA);
-  const monto = parseFloat(String(r.monto || r.MONTO).replace(/,/g, ''));
-
-  if (!fecha) { warnings.push(`Fila ${rowIdx}: fecha inválida → omitida`); return null; }
-  if (!['INGRESO','GASTO'].includes(tipo)) { warnings.push(`Fila ${rowIdx}: tipo inválido (${r.tipo}) → omitida`); return null; }
-  if (!categoria) { warnings.push(`Fila ${rowIdx}: categoría vacía → omitida`); return null; }
-  if (isNaN(monto) || monto <= 0) { warnings.push(`Fila ${rowIdx}: monto inválido → omitida`); return null; }
-
-  return {
-    fecha, tipo, categoria, monto,
-    concepto: norm(r.concepto || r.CONCEPTO) || categoria,
-    metodo: (norm(r.metodo || r.METODO).toUpperCase()) || 'EFECTIVO',
-    caja: norm(r.caja || r.CAJA) || 'Caja Principal',
-    usuario: norm(r.usuario || r.USUARIO) || '',
-    notas: norm(r.notas || r.NOTAS) || '',
-    grupo: norm(r.grupo || r.GRUPO) || null
-  };
-}
-
-// Preview: parsea el archivo y devuelve estadísticas + lo que se va a crear
-app.post('/api/import/preview', auth, requireAdmin, upload.single('file'), (req, res) => {
-  if (!req.file) return res.status(400).json({ error: 'No se envió archivo' });
-  try {
-    const parsed = parseImportFile(req.file.buffer, req.file.originalname);
-
-    // Categorías existentes (case-insensitive)
-    const catsDB = db.prepare('SELECT nombre, tipo FROM cats WHERE deleted = 0').all();
-    const catsSet = new Set(catsDB.map(c => `${c.tipo}|${c.nombre.toUpperCase()}`));
-
-    // Cajas existentes (por nombre)
-    const cajasDB = db.prepare('SELECT id, nombre FROM cajas WHERE deleted = 0').all();
-    const cajasMap = new Map(cajasDB.map(c => [c.nombre.toUpperCase(), c.id]));
-
-    // Grupos existentes
-    const groupsDB = db.prepare('SELECT nombre, tipo FROM groups WHERE deleted = 0').all();
-    const groupsSet = new Set(groupsDB.map(g => `${g.tipo}|${g.nombre.toUpperCase()}`));
-
-    // Detectar nuevas categorías a crear (de movs + de hoja CATS)
-    const newCats = [];
-    const seenCats = new Set();
-    parsed.movs.forEach(m => {
-      const key = `${m.tipo}|${m.categoria.toUpperCase()}`;
-      if (!catsSet.has(key) && !seenCats.has(key)) {
-        seenCats.add(key);
-        // Buscar definición en hoja CATS
-        const def = parsed.cats.find(c => c.tipo === m.tipo && c.nombre.toUpperCase() === m.categoria.toUpperCase());
-        newCats.push(def || { nombre: m.categoria, tipo: m.tipo, icon: '📌', color: '#6B7280', grupo: m.grupo });
-      }
-    });
-    parsed.cats.forEach(c => {
-      const key = `${c.tipo}|${c.nombre.toUpperCase()}`;
-      if (!catsSet.has(key) && !seenCats.has(key)) {
-        seenCats.add(key);
-        newCats.push(c);
-      }
-    });
-
-    // Detectar nuevas cajas a crear
-    const newCajas = [];
-    const seenCajas = new Set();
-    parsed.movs.forEach(m => {
-      const key = m.caja.toUpperCase();
-      if (!cajasMap.has(key) && !seenCajas.has(key)) {
-        seenCajas.add(key);
-        const def = parsed.cajas.find(c => c.nombre.toUpperCase() === key);
-        newCajas.push(def || { nombre: m.caja, tipo: 'EFECTIVO', saldo_inicial: 0, permite_negativo: 1 });
-      }
-    });
-    parsed.cajas.forEach(c => {
-      const key = c.nombre.toUpperCase();
-      if (!cajasMap.has(key) && !seenCajas.has(key)) {
-        seenCajas.add(key);
-        newCajas.push(c);
-      }
-    });
-
-    // Nuevos grupos
-    const newGroups = [];
-    const seenGroups = new Set();
-    parsed.movs.forEach(m => {
-      if (!m.grupo) return;
-      const key = `${m.tipo}|${m.grupo.toUpperCase()}`;
-      if (!groupsSet.has(key) && !seenGroups.has(key)) {
-        seenGroups.add(key);
-        newGroups.push({ nombre: m.grupo, tipo: m.tipo, orden: 0 });
-      }
-    });
-    parsed.groups.forEach(g => {
-      const key = `${g.tipo}|${g.nombre.toUpperCase()}`;
-      if (!groupsSet.has(key) && !seenGroups.has(key)) {
-        seenGroups.add(key);
-        newGroups.push(g);
-      }
-    });
-
-    // Estadísticas
-    const totalIngresos = parsed.movs.filter(m => m.tipo === 'INGRESO').reduce((s,m)=>s+m.monto,0);
-    const totalGastos = parsed.movs.filter(m => m.tipo === 'GASTO').reduce((s,m)=>s+m.monto,0);
-    const fechas = parsed.movs.map(m => m.fecha).sort();
-
-    res.json({
-      ok: true,
-      stats: {
-        movimientos: parsed.movs.length,
-        ingresos_count: parsed.movs.filter(m => m.tipo === 'INGRESO').length,
-        gastos_count: parsed.movs.filter(m => m.tipo === 'GASTO').length,
-        total_ingresos: totalIngresos,
-        total_gastos: totalGastos,
-        neto: totalIngresos - totalGastos,
-        fecha_min: fechas[0] || null,
-        fecha_max: fechas[fechas.length - 1] || null,
-        cats_nuevas: newCats.length,
-        cajas_nuevas: newCajas.length,
-        groups_nuevos: newGroups.length
-      },
-      newCats, newCajas, newGroups,
-      warnings: parsed.warnings,
-      // Devolvemos la data canónica para mandarla en commit (evita re-parsear)
-      data: parsed
-    });
-  } catch (e) {
-    console.error('Error en preview:', e);
-    if (e.statusCode === 400) return res.status(400).json({ error: e.message });
-    res.status(500).json({ error: 'Error parseando archivo: ' + e.message });
-  }
-});
-
-// Commit: ejecuta la importación con la data del preview
-app.post('/api/import/commit', auth, requireAdmin, (req, res) => {
-  const { data, filename, formato } = req.body || {};
-  if (!data || !data.movs) return res.status(400).json({ error: 'data inválida' });
-
-  const importId = newId('imp-');
-  const now = Date.now();
-
-  try {
-    const tx = db.transaction(() => {
-      // 1) Crear grupos nuevos
-      const groupsInsertados = [];
-      const groupsDB = db.prepare('SELECT id, nombre, tipo FROM groups WHERE deleted = 0').all();
-      const groupsMap = new Map(groupsDB.map(g => [`${g.tipo}|${g.nombre.toUpperCase()}`, g.id]));
-      const seenG = new Set();
-      const allGroups = [...(data.groups || [])];
-      // También grupos referenciados desde movs
-      (data.movs || []).forEach(m => {
-        if (m.grupo) allGroups.push({ nombre: m.grupo, tipo: m.tipo, orden: 0 });
-      });
-      allGroups.forEach(g => {
-        const key = `${g.tipo}|${g.nombre.toUpperCase()}`;
-        if (groupsMap.has(key) || seenG.has(key)) return;
-        seenG.add(key);
-        const gid = newId('g-');
-        db.prepare(`INSERT INTO groups (id, tipo, nombre, orden, updated_at, deleted, import_id)
-          VALUES (?, ?, ?, ?, ?, 0, ?)`).run(gid, g.tipo, g.nombre, g.orden || 0, now, importId);
-        groupsMap.set(key, gid);
-        groupsInsertados.push(gid);
-      });
-
-      // 2) Crear cajas nuevas
-      const cajasInsertadas = [];
-      const cajasDB = db.prepare('SELECT id, nombre FROM cajas WHERE deleted = 0').all();
-      const cajasMap = new Map(cajasDB.map(c => [c.nombre.toUpperCase(), c.id]));
-      const seenC = new Set();
-      const allCajas = [...(data.cajas || [])];
-      (data.movs || []).forEach(m => {
-        if (m.caja) allCajas.push({ nombre: m.caja, tipo: 'EFECTIVO', saldo_inicial: 0, permite_negativo: 1 });
-      });
-      allCajas.forEach(c => {
-        const key = c.nombre.toUpperCase();
-        if (cajasMap.has(key) || seenC.has(key)) return;
-        seenC.add(key);
-        const cid = newId('caja-');
-        const meta = c.tipo === 'EFECTIVO' ? { icon: '💵', color: '#2EC27E' }
-                  : c.tipo === 'BANCO'    ? { icon: '🏦', color: '#3B82F6' }
-                  : { icon: '💳', color: '#FF6B35' };
-        db.prepare(`INSERT INTO cajas (id, tipo, nombre, banco, numero, saldo_inicial, fecha_inicial, moneda, permite_negativo, archivada, orden, color, icon, updated_at, deleted, import_id)
-          VALUES (?, ?, ?, ?, ?, ?, ?, 'MXN', ?, 0, 0, ?, ?, ?, 0, ?)`).run(
-            cid, c.tipo || 'EFECTIVO', c.nombre, c.banco || null, c.numero || null,
-            c.saldo_inicial || 0, c.fecha_inicial || new Date().toISOString().slice(0,10),
-            c.permite_negativo ? 1 : 0, meta.color, meta.icon, now, importId
-          );
-        cajasMap.set(key, cid);
-        cajasInsertadas.push(cid);
-      });
-
-      // 3) Crear categorías nuevas
-      const catsInsertadas = [];
-      const catsDB = db.prepare('SELECT id, nombre, tipo FROM cats WHERE deleted = 0').all();
-      const catsMap = new Map(catsDB.map(c => [`${c.tipo}|${c.nombre.toUpperCase()}`, c.id]));
-      const seenCa = new Set();
-      const allCats = [...(data.cats || [])];
-      (data.movs || []).forEach(m => {
-        const k = `${m.tipo}|${m.categoria.toUpperCase()}`;
-        if (!catsMap.has(k) && !seenCa.has(k)) {
-          allCats.push({ nombre: m.categoria, tipo: m.tipo, icon: '📌', color: '#6B7280', grupo: m.grupo });
-        }
-      });
-      allCats.forEach(c => {
-        const key = `${c.tipo}|${c.nombre.toUpperCase()}`;
-        if (catsMap.has(key) || seenCa.has(key)) return;
-        seenCa.add(key);
-        const cid = newId('cat-');
-        const groupId = c.grupo ? groupsMap.get(`${c.tipo}|${c.grupo.toUpperCase()}`) : null;
-        db.prepare(`INSERT INTO cats (id, nombre, tipo, icon, color, group_id, updated_at, deleted, import_id)
-          VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`).run(
-            cid, c.nombre, c.tipo, c.icon || '📌', c.color || '#6B7280',
-            groupId || null, now, importId
-          );
-        catsMap.set(key, cid);
-        catsInsertadas.push(cid);
-      });
-
-      // 4) Insertar movimientos
-      let movsInsertados = 0;
-      const stmtMov = db.prepare(`INSERT INTO movs (id, fecha, tipo, categoria, concepto, monto, metodo, caja, usuario, notas, src, user_id, updated_at, deleted, import_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'import', ?, ?, 0, ?)`);
-      (data.movs || []).forEach((m, idx) => {
-        const cajaId = cajasMap.get(m.caja.toUpperCase()) || 'caja-principal';
-        const id = 'm-imp-' + now + '-' + idx;
-        stmtMov.run(id, m.fecha, m.tipo, m.categoria, m.concepto || m.categoria,
-          m.monto, m.metodo || 'EFECTIVO', cajaId, m.usuario || req.user.nombre,
-          m.notas || '', req.user.id, now, importId);
-        movsInsertados++;
-      });
-
-      // 5) Registrar import
-      db.prepare(`INSERT INTO import_log (id, ts, user_id, user_nombre, filename, formato, total_movs, total_cats, total_cajas, total_groups, reverted)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`).run(
-          importId, now, req.user.id, req.user.nombre,
-          filename || 'import.xlsx', formato || 'xlsx',
-          movsInsertados, catsInsertadas.length, cajasInsertadas.length, groupsInsertados.length
-        );
-
-      audit(req, 'import', 'movs', importId, JSON.stringify({
-        movs: movsInsertados, cats: catsInsertadas.length, cajas: cajasInsertadas.length, groups: groupsInsertados.length, filename
-      }));
-
-      return { movsInsertados, catsInsertadas: catsInsertadas.length, cajasInsertadas: cajasInsertadas.length, groupsInsertados: groupsInsertados.length };
-    });
-
-    const result = tx();
-    res.json({ ok: true, importId, ...result });
-  } catch (e) {
-    console.error('Error en commit:', e);
-    res.status(500).json({ error: 'Error al importar: ' + e.message });
-  }
-});
-
-// Revertir un import (marca todo lo creado como deleted)
-app.post('/api/import/revert/:id', auth, requireAdmin, (req, res) => {
-  const importId = req.params.id;
-  const log = db.prepare('SELECT * FROM import_log WHERE id = ?').get(importId);
-  if (!log) return res.status(404).json({ error: 'Import no encontrado' });
-  if (log.reverted) return res.status(400).json({ error: 'Este import ya fue revertido' });
-
-  const now = Date.now();
-  const tx = db.transaction(() => {
-    db.prepare('UPDATE movs SET deleted = 1, updated_at = ? WHERE import_id = ?').run(now, importId);
-    db.prepare('UPDATE cats SET deleted = 1, updated_at = ? WHERE import_id = ?').run(now, importId);
-    db.prepare('UPDATE cajas SET deleted = 1, updated_at = ? WHERE import_id = ?').run(now, importId);
-    db.prepare('UPDATE groups SET deleted = 1, updated_at = ? WHERE import_id = ?').run(now, importId);
-    db.prepare('UPDATE import_log SET reverted = 1, reverted_at = ? WHERE id = ?').run(now, importId);
-  });
-  tx();
-  audit(req, 'revert_import', 'import', importId, null);
-  res.json({ ok: true });
-});
-
-// Listar historial de imports
-app.get('/api/import/log', auth, requireAdmin, (req, res) => {
-  const entries = db.prepare('SELECT * FROM import_log ORDER BY ts DESC LIMIT 100').all();
-  res.json({ entries });
-});
+// La importación vive en routes/importar.js (lectura del archivo en lib/importar.js)
+require('./routes/importar')(app, db, { requireAuth: auth, requirePin, requireAdmin, requireRole, audit, newId });
 
 // Exportar movimientos a XLSX/CSV/JSON
-app.get('/api/export', auth, (req, res) => {
+app.get('/api/export', auth, requireAdmin, (req, res) => {
   const formato = (req.query.formato || 'xlsx').toLowerCase();
   const desde = req.query.desde || '';
   const hasta = req.query.hasta || '';
@@ -1629,6 +1213,7 @@ app.get('/api/sync', auth, (req, res) => {
     budgets: db.prepare('SELECT * FROM budgets WHERE updated_at > ?').all(since),
     misCajas: misCajasRows.map(r => r.caja_id),
     miRol: req.user.rol,
+    finrep_classification: leerClasificacion(db),
     serverTime: Date.now()
   });
 });
@@ -1719,21 +1304,21 @@ app.get('/api/inteligencia/dashboard', auth, (req, res) => {
     const { desde, hasta, dias, prevDesde, prevHasta } = parseRango(req);
 
     // ============ MOVS por tipo ============
-    const sumMovs = (d1, d2, tipo) => {
-      const r = db.prepare(`
-        SELECT
-          COALESCE(SUM(monto), 0) AS total,
-          COUNT(*) AS n
-        FROM movs
-        WHERE deleted = 0 AND tipo = ? AND fecha >= ? AND fecha <= ?
-      `).get(tipo, d1, d2);
-      return { total: r.total || 0, n: r.n || 0 };
+    // Los traspasos (mover dinero entre cuentas) no son ingreso ni gasto
+    const esTraspaso = detectorDeBD(db);
+    const movsDe = db.prepare('SELECT fecha, tipo, categoria, monto, transfer_id FROM movs WHERE deleted = 0 AND fecha >= ? AND fecha <= ?');
+    const actuales = movsDe.all(desde, hasta);
+    const previos = movsDe.all(prevDesde, prevHasta);
+    const propios = actuales.filter(m => !esTraspaso(m));
+    const resumen = (lista) => {
+      const t = totales(lista, esTraspaso);
+      const n = (tipo) => lista.filter(m => m.tipo === tipo && !esTraspaso(m)).length;
+      return { ...t, ingresos: { total: t.ingreso, n: n('INGRESO') }, gastos: { total: t.gasto, n: n('GASTO') } };
     };
-
-    const ingresos = sumMovs(desde, hasta, 'INGRESO');
-    const gastos   = sumMovs(desde, hasta, 'GASTO');
-    const ingresosPrev = sumMovs(prevDesde, prevHasta, 'INGRESO');
-    const gastosPrev   = sumMovs(prevDesde, prevHasta, 'GASTO');
+    const periodo = resumen(actuales);
+    const anterior = resumen(previos);
+    const ingresos = periodo.ingresos, gastos = periodo.gastos;
+    const ingresosPrev = anterior.ingresos, gastosPrev = anterior.gastos;
 
     const neto = ingresos.total - gastos.total;
     const netoPrev = ingresosPrev.total - gastosPrev.total;
@@ -1775,13 +1360,6 @@ app.get('/api/inteligencia/dashboard', auth, (req, res) => {
     `).get(desde, hasta);
 
     // ============ Serie diaria ============
-    const serieDiariaRaw = db.prepare(`
-      SELECT fecha, tipo, SUM(monto) AS total
-      FROM movs
-      WHERE deleted = 0 AND fecha >= ? AND fecha <= ?
-      GROUP BY fecha, tipo
-      ORDER BY fecha ASC
-    `).all(desde, hasta);
     const ventasDiarias = db.prepare(`
       SELECT fecha, SUM(importe) AS total, COUNT(*) AS n
       FROM ventas
@@ -1801,11 +1379,12 @@ app.get('/api/inteligencia/dashboard', auth, (req, res) => {
       const f = addDays(desde, i);
       serieMap[f] = { fecha: f, ingresos: 0, gastos: 0, neto: 0, ventas: 0, ventas_n: 0 };
     }
-    for (const r of serieDiariaRaw) {
-      if (!serieMap[r.fecha]) continue;
-      if (r.tipo === 'INGRESO') serieMap[r.fecha].ingresos = r.total;
-      if (r.tipo === 'GASTO')   serieMap[r.fecha].gastos = r.total;
-      serieMap[r.fecha].neto = serieMap[r.fecha].ingresos - serieMap[r.fecha].gastos;
+    for (const m of propios) {
+      const d = serieMap[m.fecha];
+      if (!d) continue;
+      if (m.tipo === 'INGRESO') d.ingresos = round2(d.ingresos + m.monto);
+      if (m.tipo === 'GASTO')   d.gastos = round2(d.gastos + m.monto);
+      d.neto = round2(d.ingresos - d.gastos);
     }
     for (const r of ventasDiarias) {
       if (!serieMap[r.fecha]) continue;
@@ -1849,35 +1428,25 @@ app.get('/api/inteligencia/dashboard', auth, (req, res) => {
     porCanal.forEach(c => c.pct = ventasTotalUnif > 0 ? (c.total / ventasTotalUnif) * 100 : 0);
 
     // ============ Desglose por grupo (P&L) ============
-    const porGrupoIngreso = db.prepare(`
-      SELECT
-        COALESCE(g.nombre, 'SIN GRUPO') AS grupo,
-        COALESCE(SUM(m.monto), 0) AS total,
-        COUNT(m.id) AS n
-      FROM movs m
-      LEFT JOIN cats c ON c.nombre = m.categoria AND c.tipo = 'INGRESO' AND c.deleted = 0
-      LEFT JOIN groups g ON g.id = c.group_id AND g.deleted = 0
-      WHERE m.deleted = 0 AND m.tipo = 'INGRESO'
-        AND m.fecha >= ? AND m.fecha <= ?
-      GROUP BY grupo
-      ORDER BY total DESC
-    `).all(desde, hasta);
-    porGrupoIngreso.forEach(g => g.pct = ingresos.total > 0 ? (g.total / ingresos.total) * 100 : 0);
-
-    const porGrupoGasto = db.prepare(`
-      SELECT
-        COALESCE(g.nombre, 'SIN GRUPO') AS grupo,
-        COALESCE(SUM(m.monto), 0) AS total,
-        COUNT(m.id) AS n
-      FROM movs m
-      LEFT JOIN cats c ON c.nombre = m.categoria AND c.tipo = 'GASTO' AND c.deleted = 0
-      LEFT JOIN groups g ON g.id = c.group_id AND g.deleted = 0
-      WHERE m.deleted = 0 AND m.tipo = 'GASTO'
-        AND m.fecha >= ? AND m.fecha <= ?
-      GROUP BY grupo
-      ORDER BY total DESC
-    `).all(desde, hasta);
-    porGrupoGasto.forEach(g => g.pct = gastos.total > 0 ? (g.total / gastos.total) * 100 : 0);
+    const grupoDeCat = new Map(db.prepare(`
+      SELECT c.tipo, c.nombre, g.nombre AS grupo FROM cats c
+      JOIN groups g ON g.id = c.group_id AND g.deleted = 0
+      WHERE c.deleted = 0
+    `).all().map(c => [c.tipo + '|' + c.nombre, c.grupo]));
+    const porGrupo = (tipo, total) => {
+      const acc = new Map();
+      for (const m of propios) {
+        if (m.tipo !== tipo) continue;
+        const grupo = grupoDeCat.get(tipo + '|' + m.categoria) || 'SIN GRUPO';
+        const x = acc.get(grupo) || { grupo, total: 0, n: 0 };
+        x.total = round2(x.total + m.monto); x.n++;
+        acc.set(grupo, x);
+      }
+      return [...acc.values()].sort((a, b) => b.total - a.total)
+        .map(x => ({ ...x, pct: total > 0 ? (x.total / total) * 100 : 0 }));
+    };
+    const porGrupoIngreso = porGrupo('INGRESO', ingresos.total);
+    const porGrupoGasto = porGrupo('GASTO', gastos.total);
 
     // ============ Top vendedores ============
     const topVendedores = db.prepare(`
@@ -2021,7 +1590,9 @@ app.get('/api/inteligencia/dashboard', auth, (req, res) => {
         var_ingresos_pct: pctVar(ingresos.total, ingresosPrev.total),
         var_gastos_pct: pctVar(gastos.total, gastosPrev.total),
         var_neto_pct: pctVar(neto, netoPrev),
-        movs_count: ingresos.n + gastos.n,
+        movs_count: actuales.length, // todos, incluidos los traspasos
+        traspaso_entra: periodo.traspasoEntra,
+        traspaso_sale: periodo.traspasoSale,
         ventas_total: ventasInfo.total,
         ventas_count: ventasInfo.n,
         ventas_total_prev: ventasPrevInfo.total,

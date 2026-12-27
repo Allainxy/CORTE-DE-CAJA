@@ -133,7 +133,7 @@ function frRangeWeekCols(desde, hasta, rows) {
 const MESES = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'];
 const MESES_LARGO = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 
-const FinrepView = ({ movs = [], cats = [], groups = [], cajas = [], user }) => {
+const FinrepView = ({ movs = [], cats = [], groups = [], cajas = [], user, clasif, onClasif }) => {
   const now = new Date();
   const [periodo, setPeriodo] = useState('mes'); // 'semana' | 'mes' | 'anio' | 'rango'
   const [desde, setDesde] = useState('');
@@ -161,31 +161,22 @@ const FinrepView = ({ movs = [], cats = [], groups = [], cajas = [], user }) => 
     return null;
   };
 
-  const defaultClassFor = (catNombre) => {
-    const c = catMap[catNombre];
-    const n = (catNombre || '').toUpperCase();
-    const g = groupOfCat(catNombre);
-    const gn = (g?.nombre || '').toUpperCase();
-    if (/MERCANC|BOBINA|BOLSA|ETIQUET|EMPAQUE|INSUMO/.test(n) || /MERCANC|EMPAQUE|INSUMO|COSTO/.test(gn)) return 'costo';
-    if (c && c.tipo === 'INGRESO') return 'ingreso';
-    if (/TRASPAS|TRANSFER|PAGO CREDIT|PRESTAMO|DEPOSITO|KONFIO/.test(n) || /TRASPAS|TRANSFER|CREDIT|PRESTAMO/.test(gn)) return 'transfer';
-    return 'gasto';
-  };
-
   useEffect(() => {
     let alive = true;
     (async () => {
       setLoadingCfg(true);
       try {
         const r = await KBotAPI.getSetting(FINREP_SETTING_KEY);
-        if (alive) setClassif(r && r.value && typeof r.value === 'object' ? r.value : {});
-      } catch (e) { if (alive) setClassif({}); }
+        const v = r && r.value && typeof r.value === 'object' ? r.value : null;
+        if (alive) { setClassif(v || {}); if (onClasif) onClasif(v); }
+      } catch (e) { if (alive) setClassif(clasif || {}); } // sin conexión: la última que llegó
       finally { if (alive) setLoadingCfg(false); }
     })();
     return () => { alive = false; };
   }, []);
 
-  const sectionOf = (catNombre) => (classif && classif[catNombre]) || defaultClassFor(catNombre);
+  // La misma regla que usan las demás pantallas (clasifica.js)
+  const sectionOf = useMemo(() => KBotClasif.seccionador(cats, groups, classif), [cats, groups, classif]);
 
   // ---- Modelo: secciones → grupos → categorías, con columnas (semanas/meses) ----
   const model = useMemo(() => {
@@ -226,7 +217,7 @@ const FinrepView = ({ movs = [], cats = [], groups = [], cajas = [], user }) => 
       const cat = m.categoria || 'SIN CATEGORÍA';
       const noAfecta = (m.afecta_saldo === 0 || m.afecta_saldo === false);
       let sec = noAfecta ? 'noafecta' : sectionOf(cat);
-      if (!noAfecta && m.transfer_id) sec = 'transfer';
+      if (!noAfecta && m.transfer_id) sec = 'transfer'; // hecho con el botón Transferir
       const g = groupOfCat(cat);
       const gKey = g ? g.id : SIN_GRUPO;
       const monto = Number(m.monto) || 0;
@@ -279,6 +270,7 @@ const FinrepView = ({ movs = [], cats = [], groups = [], cajas = [], user }) => 
     const set = new Set();
     cats.forEach(c => { if (!c.deleted) set.add(c.nombre); });
     movs.forEach(m => { if (m.categoria) set.add(m.categoria); });
+    set.delete(KBotClasif.TRANSFERENCIA); // siempre es traspaso: no se configura
     return [...set].sort();
   }, [cats, movs]);
 
@@ -300,7 +292,7 @@ const FinrepView = ({ movs = [], cats = [], groups = [], cajas = [], user }) => 
   const saveCfg = async () => {
     if (!canEditCfg) return;
     setSavingCfg(true);
-    try { await KBotAPI.setSetting(FINREP_SETTING_KEY, classif || {}); setShowCfg(false); }
+    try { await KBotAPI.setSetting(FINREP_SETTING_KEY, classif || {}); setShowCfg(false); if (onClasif) onClasif(classif || {}); }
     catch (e) { alert('No se pudo guardar: ' + (e.message || e)); }
     finally { setSavingCfg(false); }
   };

@@ -1,0 +1,66 @@
+// Qué movimientos cuentan como ingreso o gasto y cuáles solo mueven dinero entre cuentas.
+const { test } = require('node:test');
+const assert = require('node:assert');
+const path = require('node:path');
+const C = require(path.join(__dirname, '..', '..', 'clasifica.js'));
+
+const groups = [{ id: 'g-fin', nombre: 'GASTOS FINANCIEROS' }, { id: 'g-pre', nombre: 'PRESTAMOS' }, { id: 'g-otros', nombre: 'OTROS INGRESOS' }];
+const cats = [
+  { nombre: 'VENTAS RUTAS', tipo: 'INGRESO' },
+  { nombre: 'DEPOSITO EFECTIVO', tipo: 'INGRESO', group_id: 'g-otros' },
+  { nombre: 'PRESTAMO', tipo: 'INGRESO', group_id: 'g-pre' },
+  { nombre: 'TRASPASO ENTRE CUENTAS', tipo: 'GASTO', group_id: 'g-fin' },
+  { nombre: 'PRESTAMOS EMPLEADOS', tipo: 'GASTO' },
+  { nombre: 'MERCANCIA', tipo: 'GASTO' },
+];
+// Lo que hay guardado en el Reporte Financiero
+const guardada = { 'DEPOSITO EFECTIVO': 'transfer', 'TRASPASO ENTRE CUENTAS': 'transfer', 'PRESTAMOS EMPLEADOS': 'gasto' };
+const mov = (categoria, tipo, extra = {}) => ({ categoria, tipo, monto: 100, ...extra });
+
+test('manda la clasificación guardada; lo no configurado sigue la regla del Reporte Financiero', () => {
+  const es = C.detector(cats, groups, guardada);
+  assert.strictEqual(es(mov('DEPOSITO EFECTIVO', 'INGRESO')), true);
+  assert.strictEqual(es(mov('TRASPASO ENTRE CUENTAS', 'GASTO')), true);
+  assert.strictEqual(es(mov('TRASPASO ENTRE CUENTAS', 'INGRESO')), true, 'la categoría vale para los dos lados');
+  assert.strictEqual(es(mov('PRESTAMOS EMPLEADOS', 'GASTO')), false, 'configurado como gasto aunque el nombre diga préstamo');
+  assert.strictEqual(es(mov('PRESTAMO', 'INGRESO')), false, 'ingreso sin configurar sigue contando');
+  assert.strictEqual(es(mov('VENTAS RUTAS', 'INGRESO')), false);
+  assert.strictEqual(es(mov('MERCANCIA', 'GASTO')), false);
+});
+
+test('sin clasificación guardada usa la regla por defecto', () => {
+  const es = C.detector(cats, groups, null);
+  assert.strictEqual(es(mov('TRASPASO ENTRE CUENTAS', 'GASTO')), true);
+  assert.strictEqual(es(mov('DEPOSITO EFECTIVO', 'INGRESO')), false);
+  assert.strictEqual(es(mov('MERCANCIA', 'GASTO')), false);
+});
+
+test('los traspasos hechos con el botón nunca cuentan', () => {
+  const es = C.detector(cats, groups, guardada);
+  assert.strictEqual(es(mov('__TRANSFERENCIA__', 'GASTO', { transfer_id: 't-1' })), true);
+  assert.strictEqual(es(mov('VENTAS RUTAS', 'INGRESO', { transfer_id: 't-2' })), true);
+});
+
+test('una pata de traspaso editada (sin transfer_id) sigue sin contar; nombre de ambos tipos sin importar el orden', () => {
+  // Al arrancar, el servidor crea __TRANSFERENCIA__ como categoría de ingreso y de gasto
+  const dobles = [{ nombre: '__TRANSFERENCIA__', tipo: 'INGRESO' }, { nombre: '__TRANSFERENCIA__', tipo: 'GASTO' },
+    { nombre: 'PAGO TARJETA KONFIO', tipo: 'GASTO' }, { nombre: 'PAGO TARJETA KONFIO', tipo: 'INGRESO' }];
+  for (const orden of [dobles, dobles.slice().reverse()]) {
+    const es = C.detector(orden, [], { __TRANSFERENCIA__: 'ingreso' });
+    assert.strictEqual(es(mov('__TRANSFERENCIA__', 'INGRESO')), true);
+    assert.strictEqual(es(mov('PAGO TARJETA KONFIO', 'INGRESO')), true);
+  }
+  assert.strictEqual(C.detector(cats, groups, null)(mov('TRASPASO ENTRE CUENTAS', 'INGRESO')), true);
+});
+
+test('totales: ingresos y gastos sin traspasos, con lo apartado a la vista', () => {
+  const es = C.detector(cats, groups, guardada);
+  const t = C.totales([
+    mov('VENTAS RUTAS', 'INGRESO', { monto: 1000 }),
+    mov('MERCANCIA', 'GASTO', { monto: 300.1 }),
+    mov('MERCANCIA', 'GASTO', { monto: 0.2 }),
+    mov('DEPOSITO EFECTIVO', 'INGRESO', { monto: 500 }),
+    mov('TRASPASO ENTRE CUENTAS', 'GASTO', { monto: 200 }),
+  ], es);
+  assert.deepStrictEqual(t, { ingreso: 1000, gasto: 300.3, neto: 699.7, traspasoEntra: 500, traspasoSale: 200 });
+});

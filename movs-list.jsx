@@ -102,7 +102,7 @@ function ensureXLSX() {
   });
 }
 
-const MovsListView = ({ movs, cats, cajas = [], onEdit, onDelete, user }) => {
+const MovsListView = ({ movs, esTraspaso, cats, cajas = [], onEdit, onDelete, user }) => {
   const [q, setQ] = useState('');
   const [tipo, setTipo] = useState('TODOS');
   const [cat, setCat] = useState('TODAS');
@@ -181,10 +181,9 @@ const MovsListView = ({ movs, cats, cajas = [], onEdit, onDelete, user }) => {
   }, [movs, tipo, cat, cajaFilter, from, to, q, sortKey, sortDir, cajaMap]);
 
   const totals = useMemo(() => {
-    const ing = filtered.filter(m => m.tipo === 'INGRESO').reduce((s, m) => s + m.monto, 0);
-    const gas = filtered.filter(m => m.tipo === 'GASTO').reduce((s, m) => s + m.monto, 0);
-    return { ing, gas, neto: ing - gas, count: filtered.length };
-  }, [filtered]);
+    const t = KBotClasif.totales(filtered, esTraspaso);
+    return { ing: t.ingreso, gas: t.gasto, neto: t.neto, entra: t.traspasoEntra, sale: t.traspasoSale, count: filtered.length };
+  }, [filtered, esTraspaso]);
 
   const toggleSort = (k) => {
     if (sortKey === k) setSortDir(d => d === 'asc' ? 'desc' : 'asc');
@@ -230,6 +229,7 @@ const MovsListView = ({ movs, cats, cajas = [], onEdit, onDelete, user }) => {
       'MÉTODO': m.metodo || '',
       'MONTO': m.tipo === 'INGRESO' ? Number(m.monto) : -Number(m.monto),
       'NOTAS': m.notas || '',
+      'TRASPASO': esTraspaso(m) ? 'SÍ' : '',
       'ORIGEN': m.cxp_id ? 'CxP' : (m.src || 'manual'),
       'AFECTA SALDO': (m.afecta_saldo === 0 || m.afecta_saldo === false) ? 'NO' : 'SÍ'
     }));
@@ -250,6 +250,10 @@ const MovsListView = ({ movs, cats, cajas = [], onEdit, onDelete, user }) => {
       'MÉTODO': 'NETO',
       'MONTO': totals.neto
     });
+    if (totals.entra || totals.sale) {
+      data.push({ 'MÉTODO': 'TRASPASOS QUE ENTRAN', 'MONTO': totals.entra });
+      data.push({ 'MÉTODO': 'TRASPASOS QUE SALEN', 'MONTO': -totals.sale });
+    }
 
     const ws = XLSX.utils.json_to_sheet(data);
 
@@ -266,6 +270,7 @@ const MovsListView = ({ movs, cats, cajas = [], onEdit, onDelete, user }) => {
       { wch: 14 },  // MÉTODO
       { wch: 13 },  // MONTO
       { wch: 30 },  // NOTAS
+      { wch: 10 },  // TRASPASO
       { wch: 10 },  // ORIGEN
       { wch: 12 }   // AFECTA SALDO
     ];
@@ -394,6 +399,9 @@ const MovsListView = ({ movs, cats, cajas = [], onEdit, onDelete, user }) => {
           <span className="pill pill-ing">+{fmtMXN(totals.ing)}</span>
           <span className="pill pill-gas">−{fmtMXN(totals.gas)}</span>
           <span className={'pill pill-net ' + (totals.neto >= 0 ? 'pos' : 'neg')}>= {fmtMXN(totals.neto)}</span>
+          {(totals.entra > 0 || totals.sale > 0) && (
+            <span className="pill" title="Traspasos entre cuentas: no son ingreso ni gasto">⇄ +{fmtMXN(totals.entra)} / −{fmtMXN(totals.sale)}</span>
+          )}
           <button
             className="btn-ghost btn-export"
             onClick={exportXLSX}
