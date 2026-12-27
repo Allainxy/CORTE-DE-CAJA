@@ -11,6 +11,20 @@ El proyecto sigue [versionado semántico](https://semver.org/lang/es/) — `MAYO
 
 ---
 
+## [1.18.3] — 2026-12-26
+
+### 🐛 Fixed
+
+- **Un PIN mal escrito al borrar un movimiento o una transferencia ya no cierra la sesión.** Ahora la ventana muestra cuántos intentos quedan.
+- **Una contraseña mal escrita en el acceso muestra «Usuario o contraseña incorrectos»** en lugar de «Sesión expirada». El servidor marca esos errores con `code: CREDENCIALES`; cualquier otro 401 sigue cerrando la sesión.
+- Versión de recursos `2026-12-26b`.
+
+### 🔒 Security
+
+- Se retiró del sitio una copia antigua de la app que seguía publicada.
+
+---
+
 ## [1.18.2] — 2026-12-26
 
 ### 🔒 Security

@@ -594,7 +594,7 @@ function requirePin(req, res, next) {
       return res.status(429).json({ error: 'PIN incorrecto. Bloqueado 5 minutos.' });
     }
     db.prepare('UPDATE users SET pin_attempts = ? WHERE id = ?').run(attempts, u.id);
-    return res.status(401).json({ error: `PIN incorrecto. ${3 - attempts} intento(s) restantes.` });
+    return res.status(401).json({ error: `PIN incorrecto. ${3 - attempts} intento(s) restantes.`, code: 'CREDENCIALES' });
   }
 
   // PIN correcto: resetear intentos
@@ -627,8 +627,8 @@ app.post('/api/login', (req, res) => {
   if (!username || !password) return res.status(400).json({ error: 'Faltan credenciales' });
   const u = db.prepare('SELECT * FROM users WHERE username = ?').get(username);
   if (!u || !bcrypt.compareSync(password, u.password))
-    return res.status(401).json({ error: 'Usuario o contraseña incorrectos' });
-  if (u.activo === 0) return res.status(401).json({ error: 'Usuario desactivado. Contacta al administrador.' });
+    return res.status(401).json({ error: 'Usuario o contraseña incorrectos', code: 'CREDENCIALES' });
+  if (u.activo === 0) return res.status(401).json({ error: 'Usuario desactivado. Contacta al administrador.', code: 'CREDENCIALES' });
   db.prepare('UPDATE users SET last_login = ? WHERE id = ?').run(Date.now(), u.id);
   const token = jwt.sign({ id: u.id, username: u.username, rol: u.rol, nombre: u.nombre }, JWT_SECRET, { expiresIn: '30d' });
   res.json({ token, user: { id: u.id, username: u.username, nombre: u.nombre, rol: u.rol } });
@@ -1047,7 +1047,7 @@ app.post('/api/me/password', auth, (req, res) => {
     return res.status(400).json({ error: 'Contraseña nueva mínimo 6 caracteres' });
   const u = db.prepare('SELECT id, password FROM users WHERE id = ?').get(req.user.id);
   if (!u || !bcrypt.compareSync(passwordActual, u.password))
-    return res.status(401).json({ error: 'Contraseña actual incorrecta' });
+    return res.status(401).json({ error: 'Contraseña actual incorrecta', code: 'CREDENCIALES' });
   db.prepare('UPDATE users SET password = ?, updated_at = ? WHERE id = ?')
     .run(bcrypt.hashSync(passwordNueva, 10), Date.now(), u.id);
   audit(req, 'self_password', 'users', u.id, null);

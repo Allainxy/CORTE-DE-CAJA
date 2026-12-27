@@ -56,9 +56,10 @@ window.KBotAPI = (function () {
     const t = token();
     if (t) headers.Authorization = 'Bearer ' + t;
     const r = await fetch(BASE + path, { ...opts, headers });
-    if (r.status === 401) { logout(); if (typeof window !== 'undefined') window.dispatchEvent(new Event('kbot-session-expired')); throw new Error('Sesión expirada'); }
     if (!r.ok) {
       const err = await r.json().catch(() => ({}));
+      // Un 401 es sesión vencida, salvo que sea una clave o PIN mal escritos (code CREDENCIALES)
+      if (r.status === 401 && err.code !== 'CREDENCIALES') { logout(); if (typeof window !== 'undefined') window.dispatchEvent(new Event('kbot-session-expired')); throw new Error('Sesión expirada'); }
       const e = new Error(err.error || 'Error ' + r.status);
       e.status = r.status; // adjunta el status HTTP para clasificar errores permanentes vs transitorios en flushQueue
       e.code = err.code;   // p.ej. DB_EPOCH_STALE
@@ -197,8 +198,8 @@ window.KBotAPI = (function () {
   }
 
   // Clasifica un error como PERMANENTE (no tiene sentido reintentar: 4xx de
-  // cliente) vs TRANSITORIO (red caída sin status, 5xx, o 408/429). El 401 no
-  // llega aquí porque req() ya hace logout y lo trata aparte.
+  // cliente) vs TRANSITORIO (red caída sin status, 5xx, o 408/429). El 401 de
+  // sesión vencida lo trata req() con logout; aquí se deja como transitorio.
   function isPermanentError(e) {
     const s = e && e.status;
     if (typeof s !== 'number') return false;        // fallo de red (fetch lanzó) → transitorio
