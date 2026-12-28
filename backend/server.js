@@ -8,6 +8,7 @@ const path = require('path');
 const XLSX = require('xlsx');
 const { round2, clampUpdatedAt } = require('./lib/money');
 const { leerClasificacion, detectorDeBD, totales } = require('./lib/clasificacion');
+const crearGuardia = require('./lib/permisos');
 
 const PORT = process.env.PORT || 3001;
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -448,6 +449,15 @@ if (!groupsCols.includes('import_id')) {
   db.exec(`ALTER TABLE groups ADD COLUMN import_id TEXT`);
 }
 
+// Columnas ÁREA y RESPONSABLE de la Hoja de caja
+const movsColsHoja = db.prepare("PRAGMA table_info(movs)").all().map(c => c.name);
+for (const col of ['area', 'responsable']) {
+  if (!movsColsHoja.includes(col)) {
+    db.exec(`ALTER TABLE movs ADD COLUMN ${col} TEXT DEFAULT ''`);
+    console.log(`🔧 Migración: columna ${col} agregada a movs`);
+  }
+}
+
 // ─── Migración: backfill de categorías "fantasma" ───────────────────────────
 // Algunos módulos (Nómina, Ventas, Viáticos) registran movimientos con un
 // nombre de categoría pero solo crean el registro en `cats` cuando encuentran
@@ -524,6 +534,9 @@ app.use('/api', (req, res, next) => {
 });
 
 // ---------- Auth middleware ----------
+// Permisos por rol (lib/permisos.js): usuario solo captura, consulta solo lee
+const guardia = crearGuardia(db, userCanUseCaja);
+
 function auth(req, res, next) {
   const h = req.headers.authorization || '';
   const token = h.replace(/^Bearer\s+/i, '');
@@ -536,10 +549,11 @@ function auth(req, res, next) {
     if (!u || u.activo === 0) return res.status(401).json({ error: 'Usuario desactivado' });
     req.user.rol = u.rol;
     req.user.nombre = u.nombre;
-    next();
   } catch {
-    res.status(401).json({ error: 'Token inválido' });
+    return res.status(401).json({ error: 'Token inválido' });
   }
+  // Fuera del try: si la guardia falla es un 500, no una sesión inválida (cerraría la sesión)
+  guardia(req, res, next);
 }
 
 function requireAdmin(req, res, next) {
@@ -657,20 +671,25 @@ app.post('/api/movs', auth, (req, res) => {
   // updated_at lógico del cliente (sello del momento de edición) para last-write-wins.
   // Se acota contra relojes adelantados; si no viene (cliente viejo) se usa el reloj del server.
   const ua = clampUpdatedAt(m.updated_at, now, SYNC_SKEW_MS);
+  // ÁREA y RESPONSABLE: null = el cliente no mandó el campo (versiones viejas, otras pantallas)
+  // y se conserva lo guardado; '' sí lo borra
+  const campoHoja = (v) => (typeof v === 'string' ? v.trim().slice(0, 80) : null);
   // El UPDATE del upsert solo aplica si el sello entrante es MÁS RECIENTE que el guardado.
-  const info = db.prepare(`INSERT INTO movs (id, fecha, tipo, categoria, concepto, monto, metodo, caja, caja_destino, transfer_id, usuario, notas, src, user_id, updated_at, deleted)
-    VALUES (@id, @fecha, @tipo, @categoria, @concepto, @monto, @metodo, @caja, @caja_destino, @transfer_id, @usuario, @notas, @src, @user_id, @updated_at, 0)
+  const info = db.prepare(`INSERT INTO movs (id, fecha, tipo, categoria, concepto, monto, metodo, caja, caja_destino, transfer_id, usuario, notas, src, user_id, updated_at, deleted, area, responsable)
+    VALUES (@id, @fecha, @tipo, @categoria, @concepto, @monto, @metodo, @caja, @caja_destino, @transfer_id, @usuario, @notas, @src, @user_id, @updated_at, 0, COALESCE(@area, ''), COALESCE(@responsable, ''))
     ON CONFLICT(id) DO UPDATE SET
       fecha=@fecha, tipo=@tipo, categoria=@categoria, concepto=@concepto, monto=@monto,
       metodo=@metodo, caja=@caja, caja_destino=@caja_destino, transfer_id=@transfer_id,
-      usuario=@usuario, notas=@notas, src=@src, updated_at=@updated_at, deleted=0
+      usuario=@usuario, notas=@notas, src=@src, updated_at=@updated_at, deleted=0,
+      area=COALESCE(@area, movs.area), responsable=COALESCE(@responsable, movs.responsable)
       WHERE excluded.updated_at > movs.updated_at`).run({
     id: m.id, fecha: m.fecha, tipo: m.tipo, categoria: m.categoria || '',
     concepto: m.concepto || '', monto: Number(m.monto) || 0,
     metodo: m.metodo || 'EFECTIVO', caja: m.caja || 'caja-principal',
     caja_destino: m.caja_destino || null, transfer_id: m.transfer_id || null,
     usuario: m.usuario || req.user.nombre, notas: m.notas || '',
-    src: m.src || 'manual', user_id: req.user.id, updated_at: ua
+    src: m.src || 'manual', user_id: req.user.id, updated_at: ua,
+    area: campoHoja(m.area), responsable: campoHoja(m.responsable)
   });
   // applied=false ⇒ llegó una versión más vieja y se ignoró (no es error; el cliente la quita de la cola).
   res.json({ ok: true, id: m.id, applied: info.changes > 0 });
@@ -1132,7 +1151,8 @@ app.get('/api/export', auth, requireAdmin, (req, res) => {
   const cajaFilter = req.query.caja || '';
 
   let sql = `SELECT m.fecha, m.tipo, m.categoria, m.concepto, m.monto, m.metodo,
-             c.nombre AS caja, m.usuario, m.notas, COALESCE(m.afecta_saldo, 1) AS afecta_saldo
+             c.nombre AS caja, m.usuario, m.notas, COALESCE(m.afecta_saldo, 1) AS afecta_saldo,
+             m.area, m.responsable
              FROM movs m LEFT JOIN cajas c ON m.caja = c.id
              WHERE m.deleted = 0`;
   const params = [];
@@ -1149,7 +1169,7 @@ app.get('/api/export', auth, requireAdmin, (req, res) => {
   }
 
   if (formato === 'csv') {
-    const headers = ['fecha','tipo','categoria','concepto','monto','metodo','caja','usuario','notas','afecta_saldo'];
+    const headers = ['fecha','tipo','categoria','concepto','monto','metodo','caja','usuario','notas','afecta_saldo','area','responsable'];
     const lines = [headers.join(',')];
     movs.forEach(m => {
       const row = headers.map(h => {
@@ -1171,10 +1191,11 @@ app.get('/api/export', auth, requireAdmin, (req, res) => {
   const ws = XLSX.utils.json_to_sheet(movs.map(m => ({
     fecha: m.fecha, tipo: m.tipo, categoria: m.categoria, concepto: m.concepto || '',
     monto: m.monto, metodo: m.metodo || 'EFECTIVO', caja: m.caja || '',
-    usuario: m.usuario || '', notas: m.notas || '', afecta_saldo: m.afecta_saldo
+    usuario: m.usuario || '', notas: m.notas || '', afecta_saldo: m.afecta_saldo,
+    area: m.area || '', responsable: m.responsable || ''
   })));
   // Anchos de columna razonables
-  ws['!cols'] = [{wch:11},{wch:9},{wch:28},{wch:28},{wch:13},{wch:14},{wch:18},{wch:12},{wch:24},{wch:13}];
+  ws['!cols'] = [{wch:11},{wch:9},{wch:28},{wch:28},{wch:13},{wch:14},{wch:18},{wch:12},{wch:24},{wch:13},{wch:18},{wch:18}];
   XLSX.utils.book_append_sheet(wb, ws, 'MOVIMIENTOS');
   const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');

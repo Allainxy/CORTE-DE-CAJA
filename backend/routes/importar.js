@@ -272,11 +272,12 @@ module.exports = function mountImportar(app, db, opts) {
         }
 
         const cajasMap = new Map(db.prepare('SELECT id, nombre FROM cajas WHERE deleted = 0').all().map(c => [may(c.nombre), c.id]));
-        const insMov = db.prepare(`INSERT INTO movs (id, fecha, tipo, categoria, concepto, monto, metodo, caja, usuario, notas, src, user_id, created_at, updated_at, deleted, import_id, afecta_saldo)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'import', ?, ?, ?, 0, ?, ?)`);
+        const insMov = db.prepare(`INSERT INTO movs (id, fecha, tipo, categoria, concepto, monto, metodo, caja, usuario, notas, src, user_id, created_at, updated_at, deleted, import_id, afecta_saldo, area, responsable)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'import', ?, ?, ?, 0, ?, ?, ?, ?)`);
         for (const m of movs) {
           insMov.run(newId('m-imp-'), m.fecha, m.tipo, m.categoria, m.concepto, m.monto, m.metodo,
-            cajasMap.get(may(m.caja)), m.usuario || req.user.nombre, m.notas, req.user.id, now, now, importId, m.afecta_saldo);
+            cajasMap.get(may(m.caja)), m.usuario || req.user.nombre, m.notas, req.user.id, now, now, importId, m.afecta_saldo,
+            m.area, m.responsable);
         }
 
         const n = { movsInsertados: movs.length, catsInsertadas: plan.newCats.length, cajasInsertadas: plan.newCajas.length, groupsInsertados: plan.newGroups.length };

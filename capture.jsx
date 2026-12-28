@@ -128,7 +128,7 @@ const CaptureModal = ({ open, onClose, cats, groups = [], cajas = [], saldoCaja,
   };
 
   if (!open) return null;
-  if (user && user.rol === 'consulta') {
+  if (user && !puedeHacer(user, 'movimientos')) {
     return (
       <div className="modal-backdrop" onClick={onClose}>
         <div className="modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 380 }}>
@@ -138,7 +138,7 @@ const CaptureModal = ({ open, onClose, cats, groups = [], cajas = [], saldoCaja,
           </header>
           <div style={{ padding: 24, textAlign: 'center' }}>
             <div style={{ fontSize: 36, marginBottom: 8 }}>👁️</div>
-            <p>Tu rol <strong>CONSULTA</strong> no permite capturar movimientos. Solo puedes ver información.</p>
+            <p>Tu rol <strong>{String(user.rol || '').toUpperCase()}</strong> no permite capturar movimientos. Solo puedes ver información.</p>
           </div>
         </div>
       </div>
@@ -263,7 +263,7 @@ const CaptureModal = ({ open, onClose, cats, groups = [], cajas = [], saldoCaja,
         <div className="field">
           <div className="field-label">
             <span>CATEGORÍA</span>
-            {grupoId && <button className="link-btn" onClick={() => setShowNewCat(true)}>+ Nueva</button>}
+            {grupoId && puedeHacer(user, 'categoria-nueva') && <button className="link-btn" onClick={() => setShowNewCat(true)}>+ Nueva</button>}
           </div>
           {!grupoId ? (
             <div style={{ padding: '10px 12px', fontSize: 13, opacity: 0.6 }}>

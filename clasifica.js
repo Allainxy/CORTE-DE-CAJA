@@ -35,6 +35,17 @@
     };
   }
 
+  // Sección de un movimiento en el Reporte Financiero ('seccion' viene de seccionador). Sin
+  // categoría no hay nada que clasificar y manda su tipo: un ingreso sin TIPO no es un gasto.
+  function seccionDeMov(m, seccion) {
+    if (m.afecta_saldo === 0 || m.afecta_saldo === false) return 'noafecta';
+    if (m.transfer_id) return 'transfer';
+    const sec = seccion(m.categoria || 'SIN CATEGORÍA');
+    const sinCategoria = !m.categoria || m.categoria === 'SIN CATEGORÍA';
+    if (!sinCategoria || sec === 'transfer') return sec;
+    return m.tipo === 'INGRESO' ? 'ingreso' : 'gasto';
+  }
+
   // Devuelve esTraspaso(mov): botón Transferir, o categoría en la sección de traspasos
   function detector(cats, groups, guardada) {
     const seccion = seccionador(cats, groups, guardada);
@@ -53,7 +64,7 @@
     return { ingreso: ingreso / 100, gasto: gasto / 100, neto: (ingreso - gasto) / 100, traspasoEntra: entra / 100, traspasoSale: sale / 100 };
   }
 
-  const api = { CLAVE, TRANSFERENCIA, porDefecto, seccionador, detector, totales };
+  const api = { CLAVE, TRANSFERENCIA, porDefecto, seccionador, seccionDeMov, detector, totales };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KBotClasif = api;
 })(typeof window !== 'undefined' ? window : this);

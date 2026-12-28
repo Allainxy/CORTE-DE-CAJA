@@ -322,6 +322,8 @@ const toArr = (r) => Array.isArray(r) ? r : (r?.cajas || r?.data || r?.items || 
 function NominaView(props) {
   const [tab, setTab] = useState('periodo');
   const [stats, setStats] = useState(null);
+  // Solo admin y gerente escriben en nómina; los demás la ven en solo lectura
+  const puedeEscribir = window.KBotPermisos.puede(props?.user?.rol, 'nomina');
 
   useEffect(() => {
     apiNom('/api/nomina/stats').then(setStats).catch(() => {});
@@ -386,7 +388,7 @@ function NominaView(props) {
       {/* MNV1_TAB_RENDER_INJECTED */}
       {tab === 'comisiones_mensuales' && (
         typeof window.ComisionesMensualesTab === 'function'
-          ? React.createElement(window.ComisionesMensualesTab)
+          ? React.createElement(window.ComisionesMensualesTab, { user: props.user })
           : <div style={{padding: 24, color: '#888'}}>
               <strong>⚠️ Módulo Comisiones Mensuales no cargado.</strong><br/>
               Verifica que <code>comisiones-mensuales-tab.jsx</code> esté incluido en <code>index.html</code> antes de <code>nomina-view.jsx</code>, y haz hard refresh (Ctrl+Shift+R).
@@ -394,11 +396,11 @@ function NominaView(props) {
       )}
 
 
-      {tab === 'periodo' && <PeriodoActualSection refreshAll={props.refreshAll} />}
-      {tab === 'empleados' && <EmpleadosSection />}
-      {tab === 'departamentos' && <DepartamentosSection />}
-      {tab === 'comisiones' && <ComisionesTablaSection />}
-      {tab === 'prestamos' && <PrestamosSection />}
+      {tab === 'periodo' && <PeriodoActualSection refreshAll={props.refreshAll} puedeEscribir={puedeEscribir} />}
+      {tab === 'empleados' && <EmpleadosSection puedeEscribir={puedeEscribir} />}
+      {tab === 'departamentos' && <DepartamentosSection puedeEscribir={puedeEscribir} />}
+      {tab === 'comisiones' && <ComisionesTablaSection puedeEscribir={puedeEscribir} />}
+      {tab === 'prestamos' && <PrestamosSection puedeEscribir={puedeEscribir} />}
       {tab === 'historico' && <HistoricoSection />}
     </div>
   );
@@ -407,7 +409,7 @@ function NominaView(props) {
 // =====================================================
 // SECCIÓN 1: PERIODO ACTUAL (tabla estilo Excel)
 // =====================================================
-function PeriodoActualSection({ refreshAll }) {
+function PeriodoActualSection({ refreshAll, puedeEscribir }) {
   const [periodo, setPeriodo] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -443,12 +445,16 @@ function PeriodoActualSection({ refreshAll }) {
         {error && <div className="nom-error">⚠ {error}</div>}
         <div className="nom-card" style={{ textAlign: 'center', padding: 40 }}>
           <h2 style={{ margin: '0 0 10px', fontFamily: 'var(--f-display)' }}>No hay periodo abierto</h2>
-          <p style={{ color: 'var(--ink-soft)', marginBottom: 20 }}>
-            Crea un nuevo periodo de nómina. El sistema precargará automáticamente todos los empleados activos y calculará comisiones sugeridas de la semana anterior.
-          </p>
-          <button className="nom-btn nom-btn-primary nom-btn-lg" onClick={() => setShowCreate(true)}>
-            ➕ Abrir nuevo periodo
-          </button>
+          {puedeEscribir && (
+            <React.Fragment>
+              <p style={{ color: 'var(--ink-soft)', marginBottom: 20 }}>
+                Crea un nuevo periodo de nómina. El sistema precargará automáticamente todos los empleados activos y calculará comisiones sugeridas de la semana anterior.
+              </p>
+              <button className="nom-btn nom-btn-primary nom-btn-lg" onClick={() => setShowCreate(true)}>
+                ➕ Abrir nuevo periodo
+              </button>
+            </React.Fragment>
+          )}
         </div>
         {showCreate && <ModalCrearPeriodo cajas={cajas} onClose={() => setShowCreate(false)} onCreated={() => { setShowCreate(false); cargar(); }} />}
       </div>
@@ -458,11 +464,11 @@ function PeriodoActualSection({ refreshAll }) {
   return (
     <PeriodoEditor periodo={periodo} cajas={cajas} departamentos={departamentos}
       onRefresh={cargar} setMsg={setMsg} setError={setError} msg={msg} error={error}
-      refreshAll={refreshAll} />
+      refreshAll={refreshAll} puedeEscribir={puedeEscribir} />
   );
 }
 
-function PeriodoEditor({ periodo, cajas, departamentos, onRefresh, setMsg, setError, msg, error, refreshAll }) {
+function PeriodoEditor({ periodo, cajas, departamentos, onRefresh, setMsg, setError, msg, error, refreshAll, puedeEscribir }) {
   const [pagos, setPagos] = useState(periodo.pagos || []);
   const [dirty, setDirty] = useState({}); // { pago_id: true }
   const [saving, setSaving] = useState({});
@@ -639,20 +645,28 @@ function PeriodoEditor({ periodo, cajas, departamentos, onRefresh, setMsg, setEr
         <div className="nom-card-title">
           <span>📋 Pagos del periodo · {totales.empleados} empleados · {fmtNomMXN(totales.total)}</span>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button className="nom-btn nom-btn-ghost nom-btn-sm" onClick={recalcular} title="Recalcular comisiones sugeridas">🔄 Recalcular</button>
-            <button className="nom-btn nom-btn-warn nom-btn-sm" onClick={() => setShowAdd(true)}>+ Agregar empleado</button>
-            <button className="nom-btn nom-btn-ghost nom-btn-sm" onClick={() => __mnvSyncEmpleados(periodo && periodo.id)} title="Sincronizar empleados activos en periodo abierto">🔄 Sync empleados</button>
+            {puedeEscribir && (
+              <React.Fragment>
+                <button className="nom-btn nom-btn-ghost nom-btn-sm" onClick={recalcular} title="Recalcular comisiones sugeridas">🔄 Recalcular</button>
+                <button className="nom-btn nom-btn-warn nom-btn-sm" onClick={() => setShowAdd(true)}>+ Agregar empleado</button>
+                <button className="nom-btn nom-btn-ghost nom-btn-sm" onClick={() => __mnvSyncEmpleados(periodo && periodo.id)} title="Sincronizar empleados activos en periodo abierto">🔄 Sync empleados</button>
+              </React.Fragment>
+            )}
         <button className="nom-btn nom-btn-ghost nom-btn-sm" onClick={() => __mnvDownloadXlsx(periodo && periodo.id)} title="Descargar Excel del periodo">📊 Excel</button>
         <button className="nom-btn nom-btn-ghost nom-btn-sm" onClick={() => __mnvDownloadPdf(periodo && periodo.id)} title="Descargar PDF del periodo">📄 PDF</button>
         {/* MNV1_BUTTONS_INJECTED */}
-        <button className="nom-btn nom-btn-danger nom-btn-sm" onClick={eliminarPeriodo}>🗑 Cancelar periodo</button>
-            <button className="nom-btn nom-btn-success" onClick={cerrarPeriodo} disabled={closing || pagos.length === 0}>
-              {closing ? '⏳ Cerrando…' : '🔒 CERRAR Y PAGAR'}
-            </button>
+            {puedeEscribir && (
+              <React.Fragment>
+                <button className="nom-btn nom-btn-danger nom-btn-sm" onClick={eliminarPeriodo}>🗑 Cancelar periodo</button>
+                <button className="nom-btn nom-btn-success" onClick={cerrarPeriodo} disabled={closing || pagos.length === 0}>
+                  {closing ? '⏳ Cerrando…' : '🔒 CERRAR Y PAGAR'}
+                </button>
+              </React.Fragment>
+            )}
           </div>
         </div>
 
-        {pagos.length === 0 ? <div className="nom-empty">No hay pagos en este periodo. Agrega empleados manualmente.</div> :
+        {pagos.length === 0 ? <div className="nom-empty">No hay pagos en este periodo.{puedeEscribir && ' Agrega empleados manualmente.'}</div> :
           <div className="nom-tablewrap">
             <table className="nom-table">
               <thead>
@@ -666,7 +680,7 @@ function PeriodoEditor({ periodo, cajas, departamentos, onRefresh, setMsg, setEr
                   <th style={{ minWidth: 140 }}>Departamento</th>
                   <th style={{ minWidth: 130 }}>Caja</th>
                   <th style={{ minWidth: 130 }}>Detalle comisiones</th>
-                  <th style={{ width: 140 }}>Acciones</th>
+                  <th style={{ width: 140 }}>{puedeEscribir ? 'Acciones' : 'Pago'}</th>
                 </tr>
               </thead>
               <tbody>
@@ -683,27 +697,27 @@ function PeriodoEditor({ periodo, cajas, departamentos, onRefresh, setMsg, setEr
                         </div>}
                       </td>
                       <td className="num">
-                        <input className="cell" type="number" step="0.01" value={p.neto || 0}
+                        <input className="cell" type="number" step="0.01" readOnly={!puedeEscribir} value={p.neto || 0}
                           onChange={e => update(p.id, { neto: e.target.value })} />
                       </td>
                       <td className="num">
-                        <input className="cell" type="number" step="0.01" value={p.comisiones || 0}
+                        <input className="cell" type="number" step="0.01" readOnly={!puedeEscribir} value={p.comisiones || 0}
                           onChange={e => update(p.id, { comisiones: e.target.value })} />
                       </td>
                       <td className="num">
-                        <input className="cell" type="number" step="0.01" value={p.prestamos_abonados || 0}
+                        <input className="cell" type="number" step="0.01" readOnly={!puedeEscribir} value={p.prestamos_abonados || 0}
                           onChange={e => update(p.id, { prestamos_abonados: e.target.value })} />
                       </td>
                       <td className="num" style={{ fontWeight: 800, color: 'var(--primary)' }}>{fmtNomMXN(p.total)}</td>
                       <td>
-                        <select className="cell" value={p.departamento_id || ''}
+                        <select className="cell" disabled={!puedeEscribir} value={p.departamento_id || ''}
                           onChange={e => update(p.id, { departamento_id: e.target.value || null })}>
                           <option value="">— sin depto —</option>
                           {departamentos.map(d => <option key={d.id} value={d.id}>{d.nombre}</option>)}
                         </select>
                       </td>
                       <td>
-                        <select className="cell" value={p.caja_id || ''}
+                        <select className="cell" disabled={!puedeEscribir} value={p.caja_id || ''}
                           onChange={e => update(p.id, { caja_id: e.target.value })}>
                           {cajas.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
                         </select>
@@ -719,34 +733,41 @@ function PeriodoEditor({ periodo, cajas, departamentos, onRefresh, setMsg, setEr
                         )}
                       </td>
                       <td>
-                        <div className="nom-row-actions">
-                          <button className={'nom-btn nom-btn-sm ' + (dirty[p.id] ? 'nom-btn-success' : 'nom-btn-ghost')}
-                            onClick={() => guardar(p.id)}
-                            disabled={!dirty[p.id] || saving[p.id]}
-                            title="Guardar fila">
-                            {saving[p.id] ? '⏳' : '💾'}
-                          </button>
-                          {p.pagado === 1 ? (
-                            <button className="nom-btn nom-btn-sm nom-btn-success"
-                              onClick={() => desmarcarPagado(p)}
-                              title={'Pagado el ' + (p.pagado_at ? new Date(p.pagado_at).toLocaleString('es-MX') : '') + ' por ' + (p.pagado_por || '?') + ' · click para desmarcar'}>
-                              ✅
+                        {puedeEscribir ? (
+                          <div className="nom-row-actions">
+                            <button className={'nom-btn nom-btn-sm ' + (dirty[p.id] ? 'nom-btn-success' : 'nom-btn-ghost')}
+                              onClick={() => guardar(p.id)}
+                              disabled={!dirty[p.id] || saving[p.id]}
+                              title="Guardar fila">
+                              {saving[p.id] ? '⏳' : '💾'}
                             </button>
-                          ) : (
-                            <button className="nom-btn nom-btn-sm nom-btn-warning"
-                              onClick={() => pagarIndividual(p)}
-                              disabled={dirty[p.id] || !p.total || Number(p.total) <= 0}
-                              title={dirty[p.id] ? 'Guarda los cambios primero' : 'Marcar como pagado · genera GASTO en caja'}>
-                              💰
+                            {p.pagado === 1 ? (
+                              <button className="nom-btn nom-btn-sm nom-btn-success"
+                                onClick={() => desmarcarPagado(p)}
+                                title={'Pagado el ' + (p.pagado_at ? new Date(p.pagado_at).toLocaleString('es-MX') : '') + ' por ' + (p.pagado_por || '?') + ' · click para desmarcar'}>
+                                ✅
+                              </button>
+                            ) : (
+                              <button className="nom-btn nom-btn-sm nom-btn-warning"
+                                onClick={() => pagarIndividual(p)}
+                                disabled={dirty[p.id] || !p.total || Number(p.total) <= 0}
+                                title={dirty[p.id] ? 'Guarda los cambios primero' : 'Marcar como pagado · genera GASTO en caja'}>
+                                💰
+                              </button>
+                            )}
+                            <button className="nom-btn nom-btn-sm nom-btn-danger"
+                              onClick={() => eliminar(p.id, p.empleado_nombre)}
+                              disabled={p.pagado === 1}
+                              title={p.pagado === 1 ? 'No se puede eliminar un pago ya marcado · desmarca primero' : 'Eliminar fila'}>
+                              🗑
                             </button>
-                          )}
-                          <button className="nom-btn nom-btn-sm nom-btn-danger"
-                            onClick={() => eliminar(p.id, p.empleado_nombre)}
-                            disabled={p.pagado === 1}
-                            title={p.pagado === 1 ? 'No se puede eliminar un pago ya marcado · desmarca primero' : 'Eliminar fila'}>
-                            🗑
-                          </button>
-                        </div>
+                          </div>
+                        ) : (
+                          <span style={{ fontSize: 11, fontWeight: 700 }}
+                            title={p.pagado === 1 ? 'Pagado el ' + (p.pagado_at ? new Date(p.pagado_at).toLocaleString('es-MX') : '') + ' por ' + (p.pagado_por || '?') : ''}>
+                            {p.pagado === 1 ? '✅ Pagado' : 'Pendiente'}
+                          </span>
+                        )}
                       </td>
                     </tr>
                   );
@@ -962,7 +983,7 @@ function ModalAgregarPago({ periodoId, cajas, departamentos, cajaDefault, onClos
 // =====================================================
 // SECCIÓN 2: EMPLEADOS (catálogo)
 // =====================================================
-function EmpleadosSection() {
+function EmpleadosSection({ puedeEscribir }) {
   const [empleados, setEmpleados] = useState([]);
   const [departamentos, setDepartamentos] = useState([]);
   const [vendedores, setVendedores] = useState([]);
@@ -1020,7 +1041,9 @@ function EmpleadosSection() {
               <input type="checkbox" checked={showAll} onChange={e => setShowAll(e.target.checked)} />
               Ver inactivos
             </label>
-            <button className="nom-btn nom-btn-primary nom-btn-sm" onClick={() => setShowCreate(true)}>+ Nuevo empleado</button>
+            {puedeEscribir && (
+              <button className="nom-btn nom-btn-primary nom-btn-sm" onClick={() => setShowCreate(true)}>+ Nuevo empleado</button>
+            )}
           </div>
         </div>
         {loading ? <div className="nom-loading">Cargando…</div> :
@@ -1037,7 +1060,7 @@ function EmpleadosSection() {
                   <th>Vendedor vinculado</th>
                   <th>Préstamos</th>
                   <th>Estado</th>
-                  <th>Acciones</th>
+                  <th>{puedeEscribir ? 'Acciones' : 'Ficha'}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1054,7 +1077,7 @@ function EmpleadosSection() {
                     </td>
                     <td>{e.activo ? <span style={{ color: '#10B981', fontWeight: 700 }}>● Activo</span> : <span style={{ color: '#EF4444' }}>○ Inactivo</span>}</td>
                     <td>
-                      <button className="nom-btn nom-btn-sm nom-btn-ghost" onClick={() => setEditing(e)}>✏️</button>
+                      <button className="nom-btn nom-btn-sm nom-btn-ghost" onClick={() => setEditing(e)}>{puedeEscribir ? '✏️' : '👁'}</button>
                     </td>
                   </tr>
                 ))}
@@ -1065,6 +1088,7 @@ function EmpleadosSection() {
       </div>
 
       {(showCreate || editing) && <ModalEmpleado
+        puedeEscribir={puedeEscribir}
         empleado={editing}
         departamentos={departamentos}
         vendedores={vendedores}
@@ -1075,7 +1099,7 @@ function EmpleadosSection() {
   );
 }
 
-function ModalEmpleado({ empleado, departamentos, vendedores, onClose, onSaved }) {
+function ModalEmpleado({ empleado, departamentos, vendedores, onClose, onSaved, puedeEscribir }) {
   const [form, setForm] = useState({
     nombre: empleado?.nombre || '',
     numero: empleado?.numero || '',
@@ -1135,90 +1159,92 @@ function ModalEmpleado({ empleado, departamentos, vendedores, onClose, onSaved }
     <div className="nom-modal-bg" onClick={onClose}>
       <div className="nom-modal wide" onClick={e => e.stopPropagation()}>
         <div className="nom-modal-head">
-          <h2>{empleado ? '✏️ Editar empleado' : '+ Nuevo empleado'}</h2>
+          <h2>{!puedeEscribir ? '👁 Empleado' : empleado ? '✏️ Editar empleado' : '+ Nuevo empleado'}</h2>
           <button className="close-x" onClick={onClose}>✕</button>
         </div>
         <div className="nom-modal-body">
-          {error && <div className="nom-error">⚠ {error}</div>}
-          <div className="nom-form-row">
-            <div>
-              <label className="nom-label">Nombre completo *</label>
-              <input className="nom-input" value={form.nombre} onChange={e => set('nombre', e.target.value)}
-                placeholder="Apellido Apellido, Nombre" autoFocus />
+          <fieldset disabled={!puedeEscribir} style={{ border: 'none', padding: 0, margin: 0, minWidth: 0 }}>
+            {error && <div className="nom-error">⚠ {error}</div>}
+            <div className="nom-form-row">
+              <div>
+                <label className="nom-label">Nombre completo *</label>
+                <input className="nom-input" value={form.nombre} onChange={e => set('nombre', e.target.value)}
+                  placeholder="Apellido Apellido, Nombre" autoFocus />
+              </div>
+              <div>
+                <label className="nom-label">Número</label>
+                <input type="number" className="nom-input" value={form.numero} onChange={e => set('numero', e.target.value)}
+                  placeholder="ej. 332" />
+              </div>
             </div>
-            <div>
-              <label className="nom-label">Número</label>
-              <input type="number" className="nom-input" value={form.numero} onChange={e => set('numero', e.target.value)}
-                placeholder="ej. 332" />
+            <div className="nom-form-row">
+              <div>
+                <label className="nom-label">Tipo</label>
+                <select className="nom-select" value={form.tipo} onChange={e => set('tipo', e.target.value)}>
+                  <option value="PLANTA">PLANTA (sueldo fijo)</option>
+                  <option value="VENDEDOR">VENDEDOR (sueldo + comisiones)</option>
+                  <option value="COMISIONISTA">COMISIONISTA (solo comisión)</option>
+                  <option value="TEMPORAL">TEMPORAL (eventual)</option>
+                </select>
+              </div>
+              <div>
+                <label className="nom-label">Departamento</label>
+                <select className="nom-select" value={form.departamento_id} onChange={e => set('departamento_id', e.target.value)}>
+                  <option value="">— sin depto —</option>
+                  {departamentos.map(d => <option key={d.id} value={d.id}>{d.nombre}</option>)}
+                </select>
+              </div>
             </div>
-          </div>
-          <div className="nom-form-row">
-            <div>
-              <label className="nom-label">Tipo</label>
-              <select className="nom-select" value={form.tipo} onChange={e => set('tipo', e.target.value)}>
-                <option value="PLANTA">PLANTA (sueldo fijo)</option>
-                <option value="VENDEDOR">VENDEDOR (sueldo + comisiones)</option>
-                <option value="COMISIONISTA">COMISIONISTA (solo comisión)</option>
-                <option value="TEMPORAL">TEMPORAL (eventual)</option>
-              </select>
+            <div className="nom-form-row">
+              <div>
+                <label className="nom-label">Sueldo base semanal</label>
+                <input type="number" step="0.01" className="nom-input" value={form.sueldo_base}
+                  onChange={e => set('sueldo_base', e.target.value)} placeholder="0.00" />
+              </div>
+              <div>
+                <label className="nom-label">Vendedor vinculado (para comisiones)
+                  <span className="nom-tooltip" data-tip="Si es VENDEDOR, vincula al vendedor del módulo de Ventas para calcular comisiones automáticamente de sus ventas reales.">?</span>
+                </label>
+                <select className="nom-select" value={form.vendedor_id} onChange={e => set('vendedor_id', e.target.value)}>
+                  <option value="">— sin vendedor —</option>
+                  {vendedores.map(v => <option key={v.id} value={v.id}>{v.nombre} ({v.codigo || '—'})</option>)}
+                </select>
+              </div>
             </div>
-            <div>
-              <label className="nom-label">Departamento</label>
-              <select className="nom-select" value={form.departamento_id} onChange={e => set('departamento_id', e.target.value)}>
-                <option value="">— sin depto —</option>
-                {departamentos.map(d => <option key={d.id} value={d.id}>{d.nombre}</option>)}
-              </select>
+            <div className="nom-form-row">
+              <div>
+                <label className="nom-label">Fecha ingreso</label>
+                <input type="date" className="nom-input" value={form.fecha_ingreso} onChange={e => set('fecha_ingreso', e.target.value)} />
+              </div>
+              <div>
+                <label className="nom-label">Teléfono</label>
+                <input className="nom-input" value={form.telefono} onChange={e => set('telefono', e.target.value)} />
+              </div>
             </div>
-          </div>
-          <div className="nom-form-row">
-            <div>
-              <label className="nom-label">Sueldo base semanal</label>
-              <input type="number" step="0.01" className="nom-input" value={form.sueldo_base}
-                onChange={e => set('sueldo_base', e.target.value)} placeholder="0.00" />
+            <div className="nom-form-row">
+              <div>
+                <label className="nom-label">Banco</label>
+                <input className="nom-input" value={form.banco} onChange={e => set('banco', e.target.value)} placeholder="ej. BBVA" />
+              </div>
+              <div>
+                <label className="nom-label">Cuenta / CLABE</label>
+                <input className="nom-input" value={form.cuenta} onChange={e => set('cuenta', e.target.value)} />
+              </div>
             </div>
-            <div>
-              <label className="nom-label">Vendedor vinculado (para comisiones)
-                <span className="nom-tooltip" data-tip="Si es VENDEDOR, vincula al vendedor del módulo de Ventas para calcular comisiones automáticamente de sus ventas reales.">?</span>
-              </label>
-              <select className="nom-select" value={form.vendedor_id} onChange={e => set('vendedor_id', e.target.value)}>
-                <option value="">— sin vendedor —</option>
-                {vendedores.map(v => <option key={v.id} value={v.id}>{v.nombre} ({v.codigo || '—'})</option>)}
-              </select>
+            <div className="nom-form-row col1">
+              <div>
+                <label className="nom-label">Notas</label>
+                <input className="nom-input" value={form.notas} onChange={e => set('notas', e.target.value)} />
+              </div>
             </div>
-          </div>
-          <div className="nom-form-row">
-            <div>
-              <label className="nom-label">Fecha ingreso</label>
-              <input type="date" className="nom-input" value={form.fecha_ingreso} onChange={e => set('fecha_ingreso', e.target.value)} />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+              <input type="checkbox" id="emp-activo" checked={form.activo} onChange={e => set('activo', e.target.checked)} />
+              <label htmlFor="emp-activo" style={{ fontSize: 13, cursor: 'pointer' }}>Empleado activo (se incluye en nóminas nuevas)</label>
             </div>
-            <div>
-              <label className="nom-label">Teléfono</label>
-              <input className="nom-input" value={form.telefono} onChange={e => set('telefono', e.target.value)} />
-            </div>
-          </div>
-          <div className="nom-form-row">
-            <div>
-              <label className="nom-label">Banco</label>
-              <input className="nom-input" value={form.banco} onChange={e => set('banco', e.target.value)} placeholder="ej. BBVA" />
-            </div>
-            <div>
-              <label className="nom-label">Cuenta / CLABE</label>
-              <input className="nom-input" value={form.cuenta} onChange={e => set('cuenta', e.target.value)} />
-            </div>
-          </div>
-          <div className="nom-form-row col1">
-            <div>
-              <label className="nom-label">Notas</label>
-              <input className="nom-input" value={form.notas} onChange={e => set('notas', e.target.value)} />
-            </div>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
-            <input type="checkbox" id="emp-activo" checked={form.activo} onChange={e => set('activo', e.target.checked)} />
-            <label htmlFor="emp-activo" style={{ fontSize: 13, cursor: 'pointer' }}>Empleado activo (se incluye en nóminas nuevas)</label>
-          </div>
+          </fieldset>
         </div>
         <div className="nom-modal-foot">
-          {empleado && (
+          {empleado && puedeEscribir && (
             <>
               <button className="nom-btn nom-btn-danger nom-btn-sm" onClick={eliminarPermanente} style={{ marginRight: 'auto' }}>
                 🗑 Eliminar permanente
@@ -1226,10 +1252,12 @@ function ModalEmpleado({ empleado, departamentos, vendedores, onClose, onSaved }
               <button className="nom-btn nom-btn-warn nom-btn-sm" onClick={eliminar}>Inactivar</button>
             </>
           )}
-          <button className="nom-btn nom-btn-ghost" onClick={onClose}>Cancelar</button>
-          <button className="nom-btn nom-btn-primary" onClick={submit} disabled={saving}>
-            {saving ? '⏳' : (empleado ? 'Guardar' : 'Crear')}
-          </button>
+          <button className="nom-btn nom-btn-ghost" onClick={onClose}>{puedeEscribir ? 'Cancelar' : 'Cerrar'}</button>
+          {puedeEscribir && (
+            <button className="nom-btn nom-btn-primary" onClick={submit} disabled={saving}>
+              {saving ? '⏳' : (empleado ? 'Guardar' : 'Crear')}
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -1239,7 +1267,7 @@ function ModalEmpleado({ empleado, departamentos, vendedores, onClose, onSaved }
 // =====================================================
 // SECCIÓN 3: DEPARTAMENTOS
 // =====================================================
-function DepartamentosSection() {
+function DepartamentosSection({ puedeEscribir }) {
   const [list, setList] = useState([]);
   const [error, setError] = useState('');
   const [showCreate, setShowCreate] = useState(false);
@@ -1254,7 +1282,9 @@ function DepartamentosSection() {
       <div className="nom-card">
         <div className="nom-card-title">
           <span>🏢 Departamentos · {list.length}</span>
-          <button className="nom-btn nom-btn-primary nom-btn-sm" onClick={() => setShowCreate(true)}>+ Nuevo</button>
+          {puedeEscribir && (
+            <button className="nom-btn nom-btn-primary nom-btn-sm" onClick={() => setShowCreate(true)}>+ Nuevo</button>
+          )}
         </div>
         <p style={{ fontSize: 12, color: 'var(--ink-soft)', margin: '0 0 14px' }}>
           Cada departamento genera automáticamente una categoría GASTO "NOMINA [DEPARTAMENTO]" que se usa al cerrar el periodo.
@@ -1263,7 +1293,7 @@ function DepartamentosSection() {
           <div className="nom-tablewrap">
             <table className="nom-table" style={{ minWidth: 'auto' }}>
               <thead>
-                <tr><th>Orden</th><th>Departamento</th><th>Categoría auto-generada</th><th>Estado</th><th>Acciones</th></tr>
+                <tr><th>Orden</th><th>Departamento</th><th>Categoría auto-generada</th><th>Estado</th>{puedeEscribir && <th>Acciones</th>}</tr>
               </thead>
               <tbody>
                 {list.map(d => (
@@ -1272,9 +1302,11 @@ function DepartamentosSection() {
                     <td><strong>{d.nombre}</strong></td>
                     <td><code style={{ fontSize: 11, background: 'var(--bg-soft)', padding: '2px 6px', borderRadius: 3 }}>{d.categoria_nomina}</code></td>
                     <td>{d.activo ? <span style={{ color: '#10B981' }}>● Activo</span> : <span style={{ color: '#EF4444' }}>○ Inactivo</span>}</td>
-                    <td>
-                      <button className="nom-btn nom-btn-sm nom-btn-ghost" onClick={() => setEditing(d)}>✏️</button>
-                    </td>
+                    {puedeEscribir && (
+                      <td>
+                        <button className="nom-btn nom-btn-sm nom-btn-ghost" onClick={() => setEditing(d)}>✏️</button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -1354,7 +1386,7 @@ function ModalDept({ dept, onClose, onSaved }) {
 // =====================================================
 // SECCIÓN 4: TABLA DE COMISIONES
 // =====================================================
-function ComisionesTablaSection() {
+function ComisionesTablaSection({ puedeEscribir }) {
   const [tabla, setTabla] = useState([]);
   const [bonos, setBonos] = useState([]);
   const [error, setError] = useState('');
@@ -1440,7 +1472,9 @@ function ComisionesTablaSection() {
       <div className="nom-card">
         <div className="nom-card-title">
           <span>💰 Tabla de comisiones escalonadas</span>
-          <button className="nom-btn nom-btn-primary nom-btn-sm" onClick={agregarEscalon}>+ Agregar escalón</button>
+          {puedeEscribir && (
+            <button className="nom-btn nom-btn-primary nom-btn-sm" onClick={agregarEscalon}>+ Agregar escalón</button>
+          )}
         </div>
         <p style={{ fontSize: 12, color: 'var(--ink-soft)', margin: '0 0 14px' }}>
           🎯 Al calcular comisiones: si un vendedor vende <strong>$26,999</strong>, cae en el escalón de $26,000 (floor strict). Si vende $27,000 exactos, cae en $27,000. Aplica solo a empleados tipo VENDEDOR.
@@ -1454,7 +1488,7 @@ function ComisionesTablaSection() {
                 <th className="num">Comisión (ej.)</th>
                 <th className="num">Bono meta</th>
                 <th className="num">Beneficio total</th>
-                <th>Acciones</th>
+                {puedeEscribir && <th>Acciones</th>}
               </tr>
             </thead>
             <tbody>
@@ -1464,27 +1498,29 @@ function ComisionesTablaSection() {
                 return (
                   <tr key={t.id} className={dirty[t.id] ? 'dirty' : ''}>
                     <td className="num">
-                      <input className="cell" type="number" step="100" value={t.venta_minima}
+                      <input className="cell" type="number" step="100" readOnly={!puedeEscribir} value={t.venta_minima}
                         onChange={e => updateEscalon(t.id, 'venta_minima', e.target.value)} />
                     </td>
                     <td className="num">
-                      <input className="cell" type="number" step="0.0025" value={t.pct_comision}
+                      <input className="cell" type="number" step="0.0025" readOnly={!puedeEscribir} value={t.pct_comision}
                         onChange={e => updateEscalon(t.id, 'pct_comision', e.target.value)} />
                       <small style={{ color: 'var(--ink-soft)', fontSize: 10 }}>= {((Number(t.pct_comision) || 0) * 100).toFixed(2)}%</small>
                     </td>
                     <td className="num" style={{ color: 'var(--ink-soft)', fontSize: 12 }}>{fmtNomMXN(ejComis)}</td>
                     <td className="num">
-                      <input className="cell" type="number" step="50" value={t.bono_meta}
+                      <input className="cell" type="number" step="50" readOnly={!puedeEscribir} value={t.bono_meta}
                         onChange={e => updateEscalon(t.id, 'bono_meta', e.target.value)} />
                     </td>
                     <td className="num" style={{ color: 'var(--primary)', fontWeight: 800 }}>{fmtNomMXN(total)}</td>
-                    <td>
-                      <button className={'nom-btn nom-btn-sm ' + (dirty[t.id] ? 'nom-btn-success' : 'nom-btn-ghost')}
-                        onClick={() => guardarEscalon(t)} disabled={!dirty[t.id]}>
-                        💾
-                      </button>
-                      <button className="nom-btn nom-btn-sm nom-btn-danger" onClick={() => eliminarEscalon(t.id)}>🗑</button>
-                    </td>
+                    {puedeEscribir && (
+                      <td>
+                        <button className={'nom-btn nom-btn-sm ' + (dirty[t.id] ? 'nom-btn-success' : 'nom-btn-ghost')}
+                          onClick={() => guardarEscalon(t)} disabled={!dirty[t.id]}>
+                          💾
+                        </button>
+                        <button className="nom-btn nom-btn-sm nom-btn-danger" onClick={() => eliminarEscalon(t.id)}>🗑</button>
+                      </td>
+                    )}
                   </tr>
                 );
               })}
@@ -1506,9 +1542,9 @@ function ComisionesTablaSection() {
                 <tr key={b.id}>
                   <td>{b.posicion === 1 ? '🥇 1er lugar' : b.posicion === 2 ? '🥈 2do lugar' : '🥉 3er lugar'}</td>
                   <td className="num">
-                    <input className="cell" type="number" value={b.monto}
+                    <input className="cell" type="number" readOnly={!puedeEscribir} value={b.monto}
                       onChange={e => updateBono(b.id, 'monto', e.target.value)}
-                      onBlur={e => guardarBono(b, { monto: Number(e.target.value) })} />
+                      onBlur={puedeEscribir ? e => guardarBono(b, { monto: Number(e.target.value) }) : undefined} />
                   </td>
                   <td>{b.activo ? <span style={{ color: '#10B981' }}>● Activo</span> : <span style={{ color: '#EF4444' }}>○ Inactivo</span>}</td>
                 </tr>
@@ -1531,9 +1567,9 @@ function ComisionesTablaSection() {
                 <tr key={b.id}>
                   <td className="num">{fmtNomMXN(b.posicion)}</td>
                   <td className="num">
-                    <input className="cell" type="number" value={b.monto}
+                    <input className="cell" type="number" readOnly={!puedeEscribir} value={b.monto}
                       onChange={e => updateBono(b.id, 'monto', e.target.value)}
-                      onBlur={e => guardarBono(b, { monto: Number(e.target.value) })} />
+                      onBlur={puedeEscribir ? e => guardarBono(b, { monto: Number(e.target.value) }) : undefined} />
                   </td>
                   <td>{b.activo ? <span style={{ color: '#10B981' }}>● Activo</span> : <span style={{ color: '#EF4444' }}>○ Inactivo</span>}</td>
                 </tr>
@@ -1599,7 +1635,7 @@ function ModalPinNom({ titulo, mensaje, onConfirm, onClose }) {
   );
 }
 
-function PrestamosSection() {
+function PrestamosSection({ puedeEscribir }) {
   const [prestamos, setPrestamos] = useState([]);
   const [empleados, setEmpleados] = useState([]);
   const [cajas, setCajas] = useState([]);
@@ -1635,7 +1671,9 @@ function PrestamosSection() {
               <option value="CANCELADO">Cancelados</option>
               <option value="TODOS">Todos</option>
             </select>
-            <button className="nom-btn nom-btn-primary nom-btn-sm" onClick={() => setShowCreate(true)}>+ Nuevo préstamo</button>
+            {puedeEscribir && (
+              <button className="nom-btn nom-btn-primary nom-btn-sm" onClick={() => setShowCreate(true)}>+ Nuevo préstamo</button>
+            )}
           </div>
         </div>
         {prestamos.length === 0 ? <div className="nom-empty">No hay préstamos {filterEstado.toLowerCase()}</div> :
@@ -1673,8 +1711,8 @@ function PrestamosSection() {
                     </td>
                     <td>
                       <button className="nom-btn nom-btn-sm nom-btn-ghost" onClick={() => setDetalle(p.id)} title="Ver detalle">👁</button>
-                      {p.estado !== 'CANCELADO' && <button className="nom-btn nom-btn-sm nom-btn-ghost" onClick={() => setEditar(p)} title="Editar préstamo">✎</button>}
-                      {p.estado === 'ACTIVO' && <button className="nom-btn nom-btn-sm nom-btn-success" onClick={() => setAbonar(p)} title="Abonar">💵</button>}
+                      {puedeEscribir && p.estado !== 'CANCELADO' && <button className="nom-btn nom-btn-sm nom-btn-ghost" onClick={() => setEditar(p)} title="Editar préstamo">✎</button>}
+                      {puedeEscribir && p.estado === 'ACTIVO' && <button className="nom-btn nom-btn-sm nom-btn-success" onClick={() => setAbonar(p)} title="Abonar">💵</button>}
                     </td>
                   </tr>
                 ))}
@@ -1693,7 +1731,7 @@ function PrestamosSection() {
       {abonar && <ModalAbonarPrestamo prestamo={abonar} cajas={cajas}
         onClose={() => setAbonar(null)}
         onSaved={() => { setAbonar(null); cargar(); }} />}
-      {detalle && <ModalDetallePrestamo prestamoId={detalle} onClose={() => setDetalle(null)} onChanged={cargar} />}
+      {detalle && <ModalDetallePrestamo prestamoId={detalle} onClose={() => setDetalle(null)} onChanged={cargar} puedeEscribir={puedeEscribir} />}
     </div>
   );
 }
@@ -1928,7 +1966,7 @@ function ModalAbonarPrestamo({ prestamo, cajas, onClose, onSaved }) {
   );
 }
 
-function ModalDetallePrestamo({ prestamoId, onClose, onChanged }) {
+function ModalDetallePrestamo({ prestamoId, onClose, onChanged, puedeEscribir }) {
   const [pr, setPr] = useState(null);
   const [error, setError] = useState('');
   const [editAbono, setEditAbono] = useState(null);   // abono en edición
@@ -1982,7 +2020,7 @@ function ModalDetallePrestamo({ prestamoId, onClose, onChanged }) {
           </h3>
           {pr.abonos.length === 0 ? <div className="nom-empty">Sin abonos aún</div> :
             <table className="nom-table" style={{ minWidth: 'auto', marginTop: 10 }}>
-              <thead><tr><th>Fecha</th><th className="num">Monto</th><th>Método</th><th>Caja</th><th>Comentario</th><th>Acciones</th></tr></thead>
+              <thead><tr><th>Fecha</th><th className="num">Monto</th><th>Método</th><th>Caja</th><th>Comentario</th>{puedeEscribir && <th>Acciones</th>}</tr></thead>
               <tbody>
                 {pr.abonos.map(a => (
                   <tr key={a.id}>
@@ -1991,10 +2029,12 @@ function ModalDetallePrestamo({ prestamoId, onClose, onChanged }) {
                     <td>{a.metodo}</td>
                     <td>{a.caja_nombre || '—'}</td>
                     <td style={{ fontSize: 11 }}>{a.comentario || '—'}</td>
-                    <td>
-                      <button className="nom-btn nom-btn-sm nom-btn-ghost" onClick={() => setEditAbono(a)} title="Editar abono">✎</button>
-                      <button className="nom-btn nom-btn-sm nom-btn-ghost" onClick={() => setDelAbono(a)} title="Borrar abono" style={{ color: 'var(--primary)' }}>🗑</button>
-                    </td>
+                    {puedeEscribir && (
+                      <td>
+                        <button className="nom-btn nom-btn-sm nom-btn-ghost" onClick={() => setEditAbono(a)} title="Editar abono">✎</button>
+                        <button className="nom-btn nom-btn-sm nom-btn-ghost" onClick={() => setDelAbono(a)} title="Borrar abono" style={{ color: 'var(--primary)' }}>🗑</button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

@@ -215,9 +215,7 @@ const FinrepView = ({ movs = [], cats = [], groups = [], cajas = [], user, clasi
 
     rows.forEach(m => {
       const cat = m.categoria || 'SIN CATEGORÍA';
-      const noAfecta = (m.afecta_saldo === 0 || m.afecta_saldo === false);
-      let sec = noAfecta ? 'noafecta' : sectionOf(cat);
-      if (!noAfecta && m.transfer_id) sec = 'transfer'; // hecho con el botón Transferir
+      const sec = KBotClasif.seccionDeMov(m, sectionOf);
       const g = groupOfCat(cat);
       const gKey = g ? g.id : SIN_GRUPO;
       const monto = Number(m.monto) || 0;

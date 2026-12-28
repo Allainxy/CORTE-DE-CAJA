@@ -382,6 +382,8 @@ const NAV = [
   { id: 'capturar', label: 'Capturar', icon: 'plus' },
   { id: 'movs', label: 'Movimientos', icon: 'list' },
   { id: 'diario', label: 'Resumen por día', icon: 'calendar' },
+  // Va después de las tres primeras: en celular queda en «Más» y los botones de abajo no se mueven
+  { id: 'hoja', label: 'Hoja de caja', icon: 'sheet' },
   { id: 'cajas', label: 'Cajas', icon: 'wallet' },
   { id: 'cxp', label: 'Por Pagar/Cobrar', icon: 'credit' },
   { id: 'compras', label: 'Compras', icon: 'truck' },
@@ -398,6 +400,9 @@ const NAV = [
 ];
 // adminOnly: solo admin, salvo las marcadas también para gerente
 const puedeVer = (n, user) => !n.adminOnly || user?.rol === 'admin' || (n.gerente && user?.rol === 'gerente');
+// Qué puede escribir cada rol (la regla está en permisos.js). Sin usuario solo pasa en modo
+// local (sin servidor), donde todo sigue disponible.
+const puedeHacer = (user, accion) => user ? KBotPermisos.puede(user.rol, accion) : !KBotAPI.enabled();
 
 function NavIcon({ name }) {
   const common = { width: 22, height: 22, fill: 'none', stroke: 'currentColor', strokeWidth: 2.4, strokeLinecap: 'round', strokeLinejoin: 'round' };
@@ -405,6 +410,7 @@ function NavIcon({ name }) {
     case 'home': return <svg {...common} viewBox="0 0 24 24"><path d="M3 11l9-8 9 8" /><path d="M5 10v10h14V10" /></svg>;
     case 'plus': return <svg {...common} viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 8v8M8 12h8" /></svg>;
     case 'list': return <svg {...common} viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16" /></svg>;
+    case 'sheet': return <svg {...common} viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M3 15h18M9 9v12" /></svg>;
     case 'wallet': return <svg {...common} viewBox="0 0 24 24"><path d="M3 7h18v12H3z" /><path d="M16 12h3" /><path d="M3 7l3-3h12l3 3" /></svg>;
     case 'chart': return <svg {...common} viewBox="0 0 24 24"><path d="M4 20V8M10 20V4M16 20v-8M22 20H2" /></svg>;
     case 'tag': return <svg {...common} viewBox="0 0 24 24"><path d="M3 12V3h9l9 9-9 9-9-9z" /><circle cx="7.5" cy="7.5" r="1.2" fill="currentColor" /></svg>;
@@ -424,6 +430,7 @@ function NavIcon({ name }) {
 }
 
 function Sidebar({ active, setActive, onAddClick, user, onLogout }) {
+  const canCapture = puedeHacer(user, 'movimientos');
   return (
     <aside className="sidebar">
       <div className="sidebar-brand" onClick={() => window.dispatchEvent(new CustomEvent('kb-open-version'))} title="Información de versión">
@@ -434,7 +441,7 @@ function Sidebar({ active, setActive, onAddClick, user, onLogout }) {
         </div>
       </div>
       <nav className="sidebar-nav">
-        {NAV.filter(n => puedeVer(n, user)).map(n => (
+        {NAV.filter(n => puedeVer(n, user) && (canCapture || n.id !== 'capturar')).map(n => (
           <button
             key={n.id}
             className={'nav-item ' + (active === n.id ? 'active' : '')}
@@ -449,10 +456,12 @@ function Sidebar({ active, setActive, onAddClick, user, onLogout }) {
         ))}
       </nav>
       <div className="sidebar-foot">
-        <button className="quick-add" onClick={onAddClick}>
-          <NavIcon name="plus" />
-          <span>NUEVO MOVIMIENTO</span>
-        </button>
+        {canCapture && (
+          <button className="quick-add" onClick={onAddClick}>
+            <NavIcon name="plus" />
+            <span>NUEVO MOVIMIENTO</span>
+          </button>
+        )}
         {user && (
           <div className="sidebar-user mono" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 12px', marginTop: 8, fontSize: 12, opacity: 0.85 }}>
             <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#22c55e', flexShrink: 0 }} />
@@ -490,7 +499,7 @@ function Sidebar({ active, setActive, onAddClick, user, onLogout }) {
 
 function BottomNav({ active, setActive, onAddClick, user, onLogout }) {
   const items = NAV.filter(n => n.id !== 'capturar' && puedeVer(n, user));
-  const canCapture = user?.rol !== 'consulta';
+  const canCapture = puedeHacer(user, 'movimientos');
   const [showMore, setShowMore] = React.useState(false);
   // Bottom-nav: Caja del día · Movimientos · ➕ · Cajas · Más
   // (Por Pagar/Cobrar pasa al drawer "Más" para no saturar el bottom-nav)
@@ -669,7 +678,7 @@ function FloatingVersionTag() {
 Object.assign(window, {
   fmtMXN, fmtMXNshort, todayISO, fmtDate, fmtDateLong,
   weekKey, monthKey, yearKey,
-  computeSaldoCaja, CAJA_TIPOS,
+  computeSaldoCaja, CAJA_TIPOS, puedeHacer,
   LogoMark, BotanaCard, Sidebar, BottomNav, MoreMenuDrawer, VersionModal, FloatingVersionTag, NavIcon, NAV, APP_VERSION, APP_BUILD,
 });
 

@@ -191,6 +191,8 @@ const CategoriasView = ({ cats, movs, groups = [], user, addCategory, deleteCate
   const [editGroupNombre, setEditGroupNombre] = useState('');
 
   const isAdmin = user?.rol === 'admin';
+  const puedeNueva = puedeHacer(user, 'categoria-nueva');
+  const puedePresupuesto = puedeHacer(user, 'presupuestos');
 
   const mk = monthKey(todayISO());
   const stats = useMemo(() => {
@@ -295,7 +297,7 @@ const CategoriasView = ({ cats, movs, groups = [], user, addCategory, deleteCate
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           {isAdmin && <button className="btn-ghost" onClick={() => setShowNewGroup(true)}>+ NUEVO GRUPO</button>}
-          <button className="btn-primary" onClick={() => setShowNew(true)}>+ NUEVA CATEGORÍA</button>
+          {puedeNueva && <button className="btn-primary" onClick={() => setShowNew(true)}>+ NUEVA CATEGORÍA</button>}
         </div>
       </header>
 
@@ -315,7 +317,7 @@ const CategoriasView = ({ cats, movs, groups = [], user, addCategory, deleteCate
         </BotanaCard>
       )}
 
-      {showNew && (
+      {showNew && puedeNueva && (
         <BotanaCard className="new-cat-card">
           <h3>NUEVA CATEGORÍA</h3>
           <div className="new-cat-form">
@@ -414,9 +416,9 @@ const CategoriasView = ({ cats, movs, groups = [], user, addCategory, deleteCate
                     </div>
                     {list.length === 0 ? (
                       <div style={{ padding: '8px 12px', fontSize: 13, opacity: 0.5, fontStyle: 'italic' }}>
-                        Sin categorías. Crea una con "+ NUEVA CATEGORÍA".
+                        Sin categorías.{puedeNueva && ' Crea una con "+ NUEVA CATEGORÍA".'}
                       </div>
-                    ) : list.map(c => renderCatCard(c, t, stats, budgets, setBudget, deleteCategory, isAdmin, openEditCat))}
+                    ) : list.map(c => renderCatCard(c, t, stats, budgets, setBudget, deleteCategory, isAdmin, openEditCat, puedePresupuesto))}
                   </div>
                 );
               })}
@@ -428,7 +430,7 @@ const CategoriasView = ({ cats, movs, groups = [], user, addCategory, deleteCate
                   <div style={{ fontSize: 13, fontWeight: 700, color: '#B45309', letterSpacing: 0.5, marginBottom: 6, paddingLeft: 4 }}>
                     ⚠️ SIN GRUPO ASIGNADO <span style={{ opacity: 0.7, fontWeight: 400 }}>· {catsByGroup._none.length} cat. — edítalas (✏️) y asígnales un grupo para que aparezcan agrupadas en el Reporte Financiero</span>
                   </div>
-                  {catsByGroup._none.map(c => renderCatCard(c, t, stats, budgets, setBudget, deleteCategory, isAdmin, openEditCat))}
+                  {catsByGroup._none.map(c => renderCatCard(c, t, stats, budgets, setBudget, deleteCategory, isAdmin, openEditCat, puedePresupuesto))}
                 </div>
               )}
             </div>
@@ -534,7 +536,7 @@ const CategoriasView = ({ cats, movs, groups = [], user, addCategory, deleteCate
 };
 
 // Helper para renderizar una tarjeta de categoría
-function renderCatCard(c, t, stats, budgets, setBudget, deleteCategory, isAdmin, openEditCat) {
+function renderCatCard(c, t, stats, budgets, setBudget, deleteCategory, isAdmin, openEditCat, puedePresupuesto) {
   const s = stats[c.id] || { gastado: 0, count: 0 };
   const budget = budgets[c.id] || 0;
   const pct = budget ? Math.min(100, (s.gastado / budget) * 100) : 0;
@@ -556,13 +558,17 @@ function renderCatCard(c, t, stats, budgets, setBudget, deleteCategory, isAdmin,
       {t === 'GASTO' && (
         <div className="budget-row">
           <label>PRESUPUESTO/MES</label>
-          <input
-            type="number"
-            value={budget || ''}
-            placeholder="0.00"
-            onChange={e => setBudget(c.id, parseFloat(e.target.value) || 0)}
-            className="text-input compact mono"
-          />
+          {puedePresupuesto ? (
+            <input
+              type="number"
+              value={budget || ''}
+              placeholder="0.00"
+              onChange={e => setBudget(c.id, parseFloat(e.target.value) || 0)}
+              className="text-input compact mono"
+            />
+          ) : (
+            <span className="mono">{budget ? fmtMXN(budget) : '—'}</span>
+          )}
           {budget > 0 && (
             <div className="budget-bar">
               <i style={{ width: pct + '%', background: pct >= 100 ? 'var(--red)' : pct >= 80 ? 'var(--yellow)' : c.color }} />

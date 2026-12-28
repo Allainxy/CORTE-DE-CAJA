@@ -73,10 +73,10 @@ async function descargarPlantilla() {
   try { await frEnsureXLSX(); } catch (_) { alert('No se pudo cargar la librería de Excel. Verifica tu conexión.'); return; }
   const wb = XLSX.utils.book_new();
   const hoja = XLSX.utils.aoa_to_sheet([
-    ['fecha', 'tipo', 'categoria', 'monto', 'concepto', 'caja', 'metodo', 'notas'],
-    ['15/08/2026', 'INGRESO', 'VENTAS RUTAS', 1500.5, 'Ejemplo: borra esta fila', 'CAJA PRINCIPAL', 'EFECTIVO', '']
+    ['fecha', 'tipo', 'categoria', 'monto', 'concepto', 'caja', 'metodo', 'notas', 'area', 'responsable'],
+    ['15/08/2026', 'INGRESO', 'VENTAS RUTAS', 1500.5, 'Ejemplo: borra esta fila', 'CAJA PRINCIPAL', 'EFECTIVO', '', 'RUTAS', 'NOMBRE DE EJEMPLO']
   ]);
-  hoja['!cols'] = [12, 10, 26, 12, 30, 22, 12, 20].map(wch => ({ wch }));
+  hoja['!cols'] = [12, 10, 26, 12, 30, 22, 12, 20, 18, 22].map(wch => ({ wch }));
   XLSX.utils.book_append_sheet(wb, hoja, 'MOVIMIENTOS');
   XLSX.writeFile(wb, 'plantilla-importar-kbotanas.xlsx');
 }
@@ -241,7 +241,7 @@ function ImportTab({ user, onImported }) {
           <div style={{ marginTop: 16, padding: 16, background: 'var(--bg-2, #fff8f0)', borderRadius: 8, fontSize: 12, lineHeight: 1.6 }}>
             <strong>📌 ¿No tienes la plantilla?</strong>
             <p style={{ margin: '6px 0' }}>
-              Columnas obligatorias: fecha, tipo (INGRESO o GASTO), categoria y monto. Opcionales: concepto, caja, metodo, notas.
+              Columnas obligatorias: fecha, tipo (INGRESO o GASTO), categoria y monto. Opcionales: concepto, caja, metodo, notas, área, responsable.
               Las fechas pueden ser celdas de fecha de Excel o escritas como día/mes/año.
             </p>
             <button className="link-btn" onClick={descargarPlantilla} style={{ color: 'var(--primary, #E63946)', fontWeight: 700 }}>

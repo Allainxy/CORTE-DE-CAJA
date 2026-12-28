@@ -191,6 +191,8 @@ function OrdenesPanel({ cajas, cats, user, refreshAll }) {
   const [loading, setLoading] = useState(false);
   const [seleccion, setSeleccion] = useState(new Set());
   const [verPDF, setVerPDF] = useState(null);
+  // Solo admin y gerente escriben en compras; los demás lo ven en solo lectura
+  const puedeEscribir = window.KBotPermisos.puede(user?.rol, 'compras');
 
   const apiUrl = () => (document.querySelector('meta[name=api-url]')?.content || '').replace(/\/$/, '');
 
@@ -309,9 +311,11 @@ function OrdenesPanel({ cajas, cats, user, refreshAll }) {
               </button>
             </>
           )}
-          <button className="btn-primary" onClick={() => setCrearOrden(true)}>
-            + NUEVA ORDEN
-          </button>
+          {puedeEscribir && (
+            <button className="btn-primary" onClick={() => setCrearOrden(true)}>
+              + NUEVA ORDEN
+            </button>
+          )}
         </div>
       </div>
 
@@ -382,7 +386,7 @@ function OrdenesPanel({ cajas, cats, user, refreshAll }) {
           <div style={{ padding: 32, textAlign: 'center', opacity: 0.6 }}>
             <div style={{ fontSize: 36, marginBottom: 8 }}>📦</div>
             <div style={{ fontSize: 14, fontWeight: 600 }}>NO HAY ÓRDENES</div>
-            <div style={{ fontSize: 12, marginTop: 6 }}>Crea tu primera orden con "+ NUEVA ORDEN"</div>
+            {puedeEscribir && <div style={{ fontSize: 12, marginTop: 6 }}>Crea tu primera orden con "+ NUEVA ORDEN"</div>}
           </div>
         )}
         {ordenes.map(o => {
@@ -463,7 +467,7 @@ function OrdenesPanel({ cajas, cats, user, refreshAll }) {
                     <button className="btn-ghost" onClick={() => exportarExcel([o])} style={{ fontSize: 11, padding: '6px 12px', background: '#D1FAE5', color: '#065F46' }}>
                       📊 EXCEL
                     </button>
-                    {o.estado === 'BORRADOR' && (
+                    {puedeEscribir && o.estado === 'BORRADOR' && (
                       <>
                         <button className="btn-ghost" onClick={() => setEditarOrden(o)} style={{ fontSize: 11, padding: '6px 12px', background: '#FEF3C7', color: '#92400E', border: '1px solid #FCD34D' }}>
                           ✏️ EDITAR
@@ -476,7 +480,7 @@ function OrdenesPanel({ cajas, cats, user, refreshAll }) {
                         </button>
                       </>
                     )}
-                    {o.estado === 'PENDIENTE_PAGO' && (
+                    {puedeEscribir && o.estado === 'PENDIENTE_PAGO' && (
                       <button className="btn-primary" onClick={() => setPagarOrden(o)} style={{ fontSize: 11, padding: '6px 12px' }}>
                         💰 REGISTRAR PAGO
                       </button>
@@ -546,6 +550,7 @@ function ProveedoresPanel({ cajas, cats, user, refreshAll }) {
   const [editProveedor, setEditProveedor] = useState(null);
   const [crearProveedor, setCrearProveedor] = useState(false);
   const [filtroBusqueda, setFiltroBusqueda] = useState('');
+  const puedeEscribir = window.KBotPermisos.puede(user?.rol, 'compras');
 
   const apiUrl = () => (document.querySelector('meta[name=api-url]')?.content || '').replace(/\/$/, '');
 
@@ -593,9 +598,11 @@ function ProveedoresPanel({ cajas, cats, user, refreshAll }) {
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
         <div style={{ fontSize: 13, opacity: 0.7, fontWeight: 600, letterSpacing: '0.1em' }}>CATÁLOGO DE PROVEEDORES</div>
-        <button className="btn-primary" onClick={() => setCrearProveedor(true)}>
-          + NUEVO PROVEEDOR
-        </button>
+        {puedeEscribir && (
+          <button className="btn-primary" onClick={() => setCrearProveedor(true)}>
+            + NUEVO PROVEEDOR
+          </button>
+        )}
       </div>
 
       <BotanaCard className="filter-bar" style={{ marginBottom: 16 }}>
@@ -620,7 +627,7 @@ function ProveedoresPanel({ cajas, cats, user, refreshAll }) {
           <div style={{ padding: 32, textAlign: 'center', opacity: 0.6 }}>
             <div style={{ fontSize: 36, marginBottom: 8 }}>🏭</div>
             <div style={{ fontSize: 14, fontWeight: 600 }}>NO HAY PROVEEDORES</div>
-            <div style={{ fontSize: 12, marginTop: 6 }}>Agrega tu primer proveedor con "+ NUEVO PROVEEDOR"</div>
+            {puedeEscribir && <div style={{ fontSize: 12, marginTop: 6 }}>Agrega tu primer proveedor con "+ NUEVO PROVEEDOR"</div>}
           </div>
         )}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12 }}>
@@ -660,7 +667,8 @@ function ProveedoresPanel({ cajas, cats, user, refreshAll }) {
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button className="btn-primary" onClick={() => setEditProveedor(p)} style={{ flex: 1, fontSize: 11, padding: '6px 10px' }}>
-                  {p.tipo_proveedor === 'SERVICIO' ? 'EDITAR' : 'EDITAR + PRODUCTOS'}
+                  {puedeEscribir ? (p.tipo_proveedor === 'SERVICIO' ? 'EDITAR' : 'EDITAR + PRODUCTOS')
+                    : (p.tipo_proveedor === 'SERVICIO' ? 'VER' : 'VER + PRODUCTOS')}
                 </button>
                 {(user?.rol === 'admin' || user?.rol === 'gerente') && (
                   <button className="btn-ghost" onClick={() => eliminarProveedor(p)} style={{ fontSize: 11, padding: '6px 10px', color: 'var(--red)' }}>
@@ -675,6 +683,7 @@ function ProveedoresPanel({ cajas, cats, user, refreshAll }) {
 
       {(editProveedor || crearProveedor) && (
         <EditProveedorModal
+          puedeEscribir={puedeEscribir}
           proveedor={editProveedor}
           cats={cats}
           onClose={() => { setEditProveedor(null); setCrearProveedor(false); }}
@@ -688,7 +697,7 @@ function ProveedoresPanel({ cajas, cats, user, refreshAll }) {
 // ===========================================================
 // Modal: Editar/Crear Proveedor (con tabla de productos)
 // ===========================================================
-function EditProveedorModal({ proveedor, cats, onClose, onSaved }) {
+function EditProveedorModal({ proveedor, cats, onClose, onSaved, puedeEscribir }) {
   const esNuevo = !proveedor;
   const [nombre, setNombre] = useState(proveedor?.nombre || '');
   const [telefono, setTelefono] = useState(proveedor?.telefono || '');
@@ -832,218 +841,224 @@ function EditProveedorModal({ proveedor, cats, onClose, onSaved }) {
           background: '#F9FAFB',
           color: '#1F2937'
         }}>
-          <div style={{ fontSize: 11, color: '#6B7280', letterSpacing: '0.12em', fontWeight: 700 }}>{esNuevo ? 'NUEVO PROVEEDOR' : 'EDITAR PROVEEDOR'}</div>
+          <div style={{ fontSize: 11, color: '#6B7280', letterSpacing: '0.12em', fontWeight: 700 }}>{!puedeEscribir ? 'PROVEEDOR' : esNuevo ? 'NUEVO PROVEEDOR' : 'EDITAR PROVEEDOR'}</div>
           <h3 style={{ margin: '4px 0 0 0', fontSize: 20, color: '#111827' }}>{nombre || 'Proveedor sin nombre'}</h3>
         </header>
         <div style={{ padding: 18, overflow: 'auto', flex: 1, color: '#1F2937', background: '#FFFFFF' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 12 }}>
-            <div className="field">
-              <div className="field-label"><span>NOMBRE *</span></div>
-              <input
-                type="text"
-                value={nombre}
-                onChange={e => setNombre(e.target.value)}
-                placeholder="Ej: PORVENIR"
-                className="text-input"
-              />
-            </div>
-            <div className="field">
-              <div className="field-label"><span>TELÉFONO</span></div>
-              <input
-                type="tel"
-                value={telefono}
-                onChange={e => setTelefono(e.target.value)}
-                placeholder="55 1234 5678"
-                className="text-input"
-              />
-            </div>
-          </div>
-
-          <div style={{ marginTop: 12 }}>
-            <div className="field">
-              <div className="field-label"><span>NOTAS</span></div>
-              <textarea
-                value={notas}
-                onChange={e => setNotas(e.target.value)}
-                rows="2"
-                className="text-input"
-                placeholder="Direcciones, horarios, condiciones..."
-              />
-            </div>
-          </div>
-
-          {/* Selector tipo de proveedor */}
-          <div style={{ marginTop: 14, padding: 14, background: '#F9FAFB', borderRadius: 8, border: '1px solid #E5E7EB' }}>
-            <div style={{ fontSize: 11, fontWeight: 700, color: '#374151', letterSpacing: '0.08em', marginBottom: 8 }}>
-              ¿QUÉ PROVEE ESTE PROVEEDOR? *
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              <button
-                onClick={() => setTipoProveedor('PRODUCTO')}
-                style={{
-                  background: tipoProveedor === 'PRODUCTO' ? '#3B82F6' : '#FFFFFF',
-                  color: tipoProveedor === 'PRODUCTO' ? '#FFFFFF' : '#374151',
-                  border: '2px solid ' + (tipoProveedor === 'PRODUCTO' ? '#3B82F6' : '#D1D5DB'),
-                  padding: 12, borderRadius: 6, cursor: 'pointer', textAlign: 'left'
-                }}
-              >
-                <div style={{ fontWeight: 800, fontSize: 13 }}>📦 PRODUCTOS</div>
-                <div style={{ fontSize: 11, marginTop: 2, opacity: 0.85 }}>
-                  Vende mercancía con catálogo (HABA, AZÚCAR, etc.)
-                </div>
-              </button>
-              <button
-                onClick={() => setTipoProveedor('SERVICIO')}
-                style={{
-                  background: tipoProveedor === 'SERVICIO' ? '#8B5CF6' : '#FFFFFF',
-                  color: tipoProveedor === 'SERVICIO' ? '#FFFFFF' : '#374151',
-                  border: '2px solid ' + (tipoProveedor === 'SERVICIO' ? '#8B5CF6' : '#D1D5DB'),
-                  padding: 12, borderRadius: 6, cursor: 'pointer', textAlign: 'left'
-                }}
-              >
-                <div style={{ fontWeight: 800, fontSize: 13 }}>🛠 SERVICIO</div>
-                <div style={{ fontSize: 11, marginTop: 2, opacity: 0.85 }}>
-                  Luz, renta, internet, asesoría, etc.
-                </div>
-              </button>
-            </div>
-          </div>
-
-          {/* Categoría sugerida solo si es SERVICIO */}
-          {tipoProveedor === 'SERVICIO' && (
-            <div style={{ marginTop: 14, padding: 12, background: '#F5F3FF', borderRadius: 8, border: '1px solid #DDD6FE' }}>
+          <fieldset disabled={!puedeEscribir} style={{ border: 'none', padding: 0, margin: 0, minWidth: 0 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 12 }}>
               <div className="field">
-                <div className="field-label"><span>CATEGORÍA DE GASTO SUGERIDA</span></div>
-                <select
-                  value={categoriaServicio}
-                  onChange={e => setCategoriaServicio(e.target.value)}
+                <div className="field-label"><span>NOMBRE *</span></div>
+                <input
+                  type="text"
+                  value={nombre}
+                  onChange={e => setNombre(e.target.value)}
+                  placeholder="Ej: PORVENIR"
                   className="text-input"
+                />
+              </div>
+              <div className="field">
+                <div className="field-label"><span>TELÉFONO</span></div>
+                <input
+                  type="tel"
+                  value={telefono}
+                  onChange={e => setTelefono(e.target.value)}
+                  placeholder="55 1234 5678"
+                  className="text-input"
+                />
+              </div>
+            </div>
+
+            <div style={{ marginTop: 12 }}>
+              <div className="field">
+                <div className="field-label"><span>NOTAS</span></div>
+                <textarea
+                  value={notas}
+                  onChange={e => setNotas(e.target.value)}
+                  rows="2"
+                  className="text-input"
+                  placeholder="Direcciones, horarios, condiciones..."
+                />
+              </div>
+            </div>
+
+            {/* Selector tipo de proveedor */}
+            <div style={{ marginTop: 14, padding: 14, background: '#F9FAFB', borderRadius: 8, border: '1px solid #E5E7EB' }}>
+              <div style={{ fontSize: 11, fontWeight: 700, color: '#374151', letterSpacing: '0.08em', marginBottom: 8 }}>
+                ¿QUÉ PROVEE ESTE PROVEEDOR? *
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <button
+                  onClick={() => setTipoProveedor('PRODUCTO')}
+                  style={{
+                    background: tipoProveedor === 'PRODUCTO' ? '#3B82F6' : '#FFFFFF',
+                    color: tipoProveedor === 'PRODUCTO' ? '#FFFFFF' : '#374151',
+                    border: '2px solid ' + (tipoProveedor === 'PRODUCTO' ? '#3B82F6' : '#D1D5DB'),
+                    padding: 12, borderRadius: 6, cursor: 'pointer', textAlign: 'left'
+                  }}
                 >
-                  <option value="">— elegir categoría (opcional) —</option>
-                  {catsGasto.map(c => (
-                    <option key={c.id || c.nombre} value={c.nombre}>{c.nombre}</option>
-                  ))}
-                </select>
-                <div style={{ fontSize: 10, color: '#5B21B6', marginTop: 4 }}>
-                  💡 Al capturar una CxP de este proveedor, se pre-seleccionará esta categoría
-                </div>
-              </div>
-            </div>
-          )}
-
-          {!esNuevo && (
-            <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12, cursor: 'pointer' }}>
-              <input type="checkbox" checked={!!activo} onChange={e => setActivo(e.target.checked ? 1 : 0)} />
-              <span style={{ fontSize: 13 }}>Proveedor activo</span>
-            </label>
-          )}
-
-          {/* Productos catalogados — SOLO si es proveedor de PRODUCTOS */}
-          {tipoProveedor === 'PRODUCTO' && (
-          <div style={{ marginTop: 24, borderTop: '2px dashed #D1D5DB', paddingTop: 16 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <div>
-                <div style={{ fontSize: 13, fontWeight: 700, letterSpacing: '0.08em', color: '#111827' }}>📦 PRODUCTOS DEL PROVEEDOR</div>
-                <div style={{ fontSize: 11, color: '#6B7280', marginTop: 2 }}>
-                  Productos que normalmente compras a este proveedor.
-                  Al crear una orden con este proveedor, se cargarán automáticamente con sus últimos precios.
-                </div>
-              </div>
-              <button onClick={agregarProducto} style={{
-                background: '#FFFFFF', color: '#1F2937', border: '1px solid #D1D5DB',
-                padding: '6px 12px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: 'pointer',
-                whiteSpace: 'nowrap'
-              }}>
-                + AGREGAR
-              </button>
-            </div>
-
-            {loadingProd && <div style={{ padding: 16, textAlign: 'center', color: '#6B7280' }}>Cargando productos...</div>}
-            {!loadingProd && productos.length === 0 && (
-              <div style={{ padding: 16, textAlign: 'center', color: '#9CA3AF', fontSize: 12, background: '#F9FAFB', borderRadius: 6 }}>
-                Sin productos catalogados. Haz clic en "+ AGREGAR" para empezar.
-              </div>
-            )}
-
-            {productos.length > 0 && (
-              <>
-                <div style={{
-                  display: 'grid', gridTemplateColumns: '2fr 60px 80px 90px 1.5fr 30px',
-                  gap: 6, fontSize: 10, fontWeight: 700, color: '#6B7280',
-                  marginBottom: 6, padding: '6px 4px',
-                  background: '#F3F4F6', borderRadius: 4
-                }}>
-                  <div>PRODUCTO</div>
-                  <div>UN</div>
-                  <div style={{ textAlign: 'right' }}>CANT DEF</div>
-                  <div style={{ textAlign: 'right' }}>PRECIO</div>
-                  <div>CATEGORÍA</div>
-                  <div></div>
-                </div>
-                {productos.map((p, idx) => (
-                  <div key={p.id || p._tmpId || idx} style={{
-                    display: 'grid', gridTemplateColumns: '2fr 60px 80px 90px 1.5fr 30px',
-                    gap: 6, marginBottom: 6, alignItems: 'center',
-                    padding: '2px 0'
-                  }}>
-                    <input
-                      type="text"
-                      value={p.producto}
-                      onChange={e => actualizarProducto(idx, 'producto', e.target.value)}
-                      placeholder="Ej: HABA 50KG"
-                      className="text-input"
-                      style={{ fontSize: 12, padding: '6px 8px' }}
-                    />
-                    <select
-                      value={p.unidad}
-                      onChange={e => actualizarProducto(idx, 'unidad', e.target.value)}
-                      className="text-input"
-                      style={{ fontSize: 12, padding: '6px 4px' }}
-                    >
-                      <option>KG</option><option>CJ</option><option>BD</option><option>BT</option><option>CT</option><option>PZA</option>
-                    </select>
-                    <input
-                      type="number"
-                      value={p.cantidad_default}
-                      onChange={e => actualizarProducto(idx, 'cantidad_default', e.target.value)}
-                      placeholder="0"
-                      className="text-input"
-                      style={{ fontSize: 12, padding: '6px 8px', textAlign: 'right' }}
-                      step="0.01"
-                    />
-                    <input
-                      type="number"
-                      value={p.precio_actual}
-                      onChange={e => actualizarProducto(idx, 'precio_actual', e.target.value)}
-                      placeholder="0.00"
-                      className="text-input"
-                      style={{ fontSize: 12, padding: '6px 8px', textAlign: 'right' }}
-                      step="0.01"
-                    />
-                    <select
-                      value={p.categoria_contable || ''}
-                      onChange={e => actualizarProducto(idx, 'categoria_contable', e.target.value)}
-                      className="text-input"
-                      style={{ fontSize: 11, padding: '6px 4px' }}
-                    >
-                      <option value="">— elegir categoría —</option>
-                      {catsGasto.map(c => <option key={c.id || c.nombre} value={c.nombre}>{c.nombre}</option>)}
-                    </select>
-                    <button
-                      onClick={() => eliminarProducto(idx)}
-                      style={{
-                        background: 'transparent', color: '#DC2626',
-                        border: '1px solid #FCA5A5', borderRadius: 4,
-                        fontSize: 14, padding: '4px 6px', cursor: 'pointer'
-                      }}
-                      title="Eliminar producto"
-                    >✕</button>
+                  <div style={{ fontWeight: 800, fontSize: 13 }}>📦 PRODUCTOS</div>
+                  <div style={{ fontSize: 11, marginTop: 2, opacity: 0.85 }}>
+                    Vende mercancía con catálogo (HABA, AZÚCAR, etc.)
                   </div>
-                ))}
-              </>
+                </button>
+                <button
+                  onClick={() => setTipoProveedor('SERVICIO')}
+                  style={{
+                    background: tipoProveedor === 'SERVICIO' ? '#8B5CF6' : '#FFFFFF',
+                    color: tipoProveedor === 'SERVICIO' ? '#FFFFFF' : '#374151',
+                    border: '2px solid ' + (tipoProveedor === 'SERVICIO' ? '#8B5CF6' : '#D1D5DB'),
+                    padding: 12, borderRadius: 6, cursor: 'pointer', textAlign: 'left'
+                  }}
+                >
+                  <div style={{ fontWeight: 800, fontSize: 13 }}>🛠 SERVICIO</div>
+                  <div style={{ fontSize: 11, marginTop: 2, opacity: 0.85 }}>
+                    Luz, renta, internet, asesoría, etc.
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            {/* Categoría sugerida solo si es SERVICIO */}
+            {tipoProveedor === 'SERVICIO' && (
+              <div style={{ marginTop: 14, padding: 12, background: '#F5F3FF', borderRadius: 8, border: '1px solid #DDD6FE' }}>
+                <div className="field">
+                  <div className="field-label"><span>CATEGORÍA DE GASTO SUGERIDA</span></div>
+                  <select
+                    value={categoriaServicio}
+                    onChange={e => setCategoriaServicio(e.target.value)}
+                    className="text-input"
+                  >
+                    <option value="">— elegir categoría (opcional) —</option>
+                    {catsGasto.map(c => (
+                      <option key={c.id || c.nombre} value={c.nombre}>{c.nombre}</option>
+                    ))}
+                  </select>
+                  <div style={{ fontSize: 10, color: '#5B21B6', marginTop: 4 }}>
+                    💡 Al capturar una CxP de este proveedor, se pre-seleccionará esta categoría
+                  </div>
+                </div>
+              </div>
             )}
-          </div>
-          )}
+
+            {!esNuevo && (
+              <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12, cursor: 'pointer' }}>
+                <input type="checkbox" checked={!!activo} onChange={e => setActivo(e.target.checked ? 1 : 0)} />
+                <span style={{ fontSize: 13 }}>Proveedor activo</span>
+              </label>
+            )}
+
+            {/* Productos catalogados — SOLO si es proveedor de PRODUCTOS */}
+            {tipoProveedor === 'PRODUCTO' && (
+            <div style={{ marginTop: 24, borderTop: '2px dashed #D1D5DB', paddingTop: 16 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 700, letterSpacing: '0.08em', color: '#111827' }}>📦 PRODUCTOS DEL PROVEEDOR</div>
+                  <div style={{ fontSize: 11, color: '#6B7280', marginTop: 2 }}>
+                    Productos que normalmente compras a este proveedor.
+                    Al crear una orden con este proveedor, se cargarán automáticamente con sus últimos precios.
+                  </div>
+                </div>
+                {puedeEscribir && (
+                  <button onClick={agregarProducto} style={{
+                    background: '#FFFFFF', color: '#1F2937', border: '1px solid #D1D5DB',
+                    padding: '6px 12px', borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: 'pointer',
+                    whiteSpace: 'nowrap'
+                  }}>
+                    + AGREGAR
+                  </button>
+                )}
+              </div>
+
+              {loadingProd && <div style={{ padding: 16, textAlign: 'center', color: '#6B7280' }}>Cargando productos...</div>}
+              {!loadingProd && productos.length === 0 && (
+                <div style={{ padding: 16, textAlign: 'center', color: '#9CA3AF', fontSize: 12, background: '#F9FAFB', borderRadius: 6 }}>
+                  Sin productos catalogados.{puedeEscribir && ' Haz clic en "+ AGREGAR" para empezar.'}
+                </div>
+              )}
+
+              {productos.length > 0 && (
+                <>
+                  <div style={{
+                    display: 'grid', gridTemplateColumns: '2fr 60px 80px 90px 1.5fr 30px',
+                    gap: 6, fontSize: 10, fontWeight: 700, color: '#6B7280',
+                    marginBottom: 6, padding: '6px 4px',
+                    background: '#F3F4F6', borderRadius: 4
+                  }}>
+                    <div>PRODUCTO</div>
+                    <div>UN</div>
+                    <div style={{ textAlign: 'right' }}>CANT DEF</div>
+                    <div style={{ textAlign: 'right' }}>PRECIO</div>
+                    <div>CATEGORÍA</div>
+                    <div></div>
+                  </div>
+                  {productos.map((p, idx) => (
+                    <div key={p.id || p._tmpId || idx} style={{
+                      display: 'grid', gridTemplateColumns: '2fr 60px 80px 90px 1.5fr 30px',
+                      gap: 6, marginBottom: 6, alignItems: 'center',
+                      padding: '2px 0'
+                    }}>
+                      <input
+                        type="text"
+                        value={p.producto}
+                        onChange={e => actualizarProducto(idx, 'producto', e.target.value)}
+                        placeholder="Ej: HABA 50KG"
+                        className="text-input"
+                        style={{ fontSize: 12, padding: '6px 8px' }}
+                      />
+                      <select
+                        value={p.unidad}
+                        onChange={e => actualizarProducto(idx, 'unidad', e.target.value)}
+                        className="text-input"
+                        style={{ fontSize: 12, padding: '6px 4px' }}
+                      >
+                        <option>KG</option><option>CJ</option><option>BD</option><option>BT</option><option>CT</option><option>PZA</option>
+                      </select>
+                      <input
+                        type="number"
+                        value={p.cantidad_default}
+                        onChange={e => actualizarProducto(idx, 'cantidad_default', e.target.value)}
+                        placeholder="0"
+                        className="text-input"
+                        style={{ fontSize: 12, padding: '6px 8px', textAlign: 'right' }}
+                        step="0.01"
+                      />
+                      <input
+                        type="number"
+                        value={p.precio_actual}
+                        onChange={e => actualizarProducto(idx, 'precio_actual', e.target.value)}
+                        placeholder="0.00"
+                        className="text-input"
+                        style={{ fontSize: 12, padding: '6px 8px', textAlign: 'right' }}
+                        step="0.01"
+                      />
+                      <select
+                        value={p.categoria_contable || ''}
+                        onChange={e => actualizarProducto(idx, 'categoria_contable', e.target.value)}
+                        className="text-input"
+                        style={{ fontSize: 11, padding: '6px 4px' }}
+                      >
+                        <option value="">— elegir categoría —</option>
+                        {catsGasto.map(c => <option key={c.id || c.nombre} value={c.nombre}>{c.nombre}</option>)}
+                      </select>
+                      {puedeEscribir && (
+                        <button
+                          onClick={() => eliminarProducto(idx)}
+                          style={{
+                            background: 'transparent', color: '#DC2626',
+                            border: '1px solid #FCA5A5', borderRadius: 4,
+                            fontSize: 14, padding: '4px 6px', cursor: 'pointer'
+                          }}
+                          title="Eliminar producto"
+                        >✕</button>
+                      )}
+                    </div>
+                  ))}
+                </>
+              )}
+            </div>
+            )}
+          </fieldset>
         </div>
 
         <footer style={{
@@ -1058,16 +1073,18 @@ function EditProveedorModal({ proveedor, cats, onClose, onSaved }) {
             border: '1px solid #D1D5DB', borderRadius: 6,
             fontWeight: 700, fontSize: 12, letterSpacing: '0.05em',
             cursor: 'pointer'
-          }}>CANCELAR</button>
-          <button onClick={guardar} disabled={saving} style={{
-            flex: 2, padding: '10px 14px',
-            background: saving ? '#9CA3AF' : '#E63946',
-            color: '#FFFFFF', border: 'none', borderRadius: 6,
-            fontWeight: 800, fontSize: 12, letterSpacing: '0.05em',
-            cursor: saving ? 'not-allowed' : 'pointer'
-          }}>
-            {saving ? 'GUARDANDO...' : (esNuevo ? 'CREAR PROVEEDOR' : 'GUARDAR CAMBIOS')}
-          </button>
+          }}>{puedeEscribir ? 'CANCELAR' : 'CERRAR'}</button>
+          {puedeEscribir && (
+            <button onClick={guardar} disabled={saving} style={{
+              flex: 2, padding: '10px 14px',
+              background: saving ? '#9CA3AF' : '#E63946',
+              color: '#FFFFFF', border: 'none', borderRadius: 6,
+              fontWeight: 800, fontSize: 12, letterSpacing: '0.05em',
+              cursor: saving ? 'not-allowed' : 'pointer'
+            }}>
+              {saving ? 'GUARDANDO...' : (esNuevo ? 'CREAR PROVEEDOR' : 'GUARDAR CAMBIOS')}
+            </button>
+          )}
         </footer>
         <style>{`
           .modal-card .field-label { color: #374151 !important; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; margin-bottom: 4px; display: block; }

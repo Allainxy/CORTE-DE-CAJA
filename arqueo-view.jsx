@@ -43,7 +43,8 @@ const ArqueoView = ({ cajas, user, saldoCaja }) => {
 
   useEffect(() => { cargarUltimos(); }, []);
 
-  if (user?.rol === 'consulta') {
+  // Solo lectura: no arquea, pero sí puede ver el historial
+  if (!puedeHacer(user, 'arqueos') && tab !== 'historial') {
     return (
       <div className="view">
         <header className="view-head">
@@ -55,7 +56,7 @@ const ArqueoView = ({ cajas, user, saldoCaja }) => {
         <BotanaCard>
           <div style={{ padding: 24, textAlign: 'center' }}>
             <div style={{ fontSize: 36, marginBottom: 8 }}>👁️</div>
-            <p>Tu rol CONSULTA puede ver historial pero no crear arqueos.</p>
+            <p>Tu rol {String(user?.rol || '').toUpperCase()} puede ver historial pero no crear arqueos.</p>
             <button className="btn-primary" onClick={() => setTab('historial')} style={{ marginTop: 12 }}>
               VER HISTORIAL →
             </button>

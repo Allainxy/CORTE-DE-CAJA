@@ -1,6 +1,7 @@
 // dashboard.jsx — Vista principal con resumen del día
-const DashboardView = ({ movs, esTraspaso, cats, cajas = [], saldoCaja, setFilterCaja, setActive, openCapture }) => {
+const DashboardView = ({ movs, esTraspaso, cats, cajas = [], saldoCaja, setFilterCaja, setActive, openCapture, user }) => {
   const today = todayISO();
+  const puedeCapturar = puedeHacer(user, 'movimientos');
 
   // afecta_saldo=0 → movimiento informativo que NO mueve caja (ej. gastos de
   // ruta ya descontados de la venta del vendedor). undefined/1 → sí mueve caja.
@@ -103,9 +104,11 @@ const DashboardView = ({ movs, esTraspaso, cats, cajas = [], saldoCaja, setFilte
           <button className="btn-ghost" onClick={() => setActive('reportes')}>
             VER REPORTES →
           </button>
-          <button className="btn-primary" onClick={openCapture}>
-            + REGISTRAR
-          </button>
+          {puedeCapturar && (
+            <button className="btn-primary" onClick={openCapture}>
+              + REGISTRAR
+            </button>
+          )}
         </div>
       </header>
 
@@ -321,7 +324,7 @@ const DashboardView = ({ movs, esTraspaso, cats, cajas = [], saldoCaja, setFilte
                 </div>
               );
             })}
-            {recientes.length === 0 && <div className="empty">Aún sin movimientos. ¡Captura el primero!</div>}
+            {recientes.length === 0 && <div className="empty">Aún sin movimientos.{puedeCapturar && ' ¡Captura el primero!'}</div>}
           </div>
         </BotanaCard>
 
@@ -331,19 +334,19 @@ const DashboardView = ({ movs, esTraspaso, cats, cajas = [], saldoCaja, setFilte
             <h3>ACCESOS RÁPIDOS</h3>
           </div>
           <div className="quick-grid">
-            <button className="quick-tile q-ing" onClick={() => openCapture('INGRESO')}>
-              <span className="qt-icon">+</span>
-              <span className="qt-label">INGRESO</span>
-            </button>
-            <button className="quick-tile q-gas" onClick={() => openCapture('GASTO')}>
-              <span className="qt-icon">−</span>
-              <span className="qt-label">GASTO</span>
-            </button>
-            <button className="quick-tile q-xml" onClick={() => setActive('xml')}>
-              <span className="qt-icon">⤓</span>
-              <span className="qt-label">IMPORTAR XML</span>
-            </button>
-            <button className="quick-tile q-rep" onClick={() => setActive('reportes')}>
+            {puedeCapturar && (
+              <>
+                <button className="quick-tile q-ing" onClick={() => openCapture('INGRESO')}>
+                  <span className="qt-icon">+</span>
+                  <span className="qt-label">INGRESO</span>
+                </button>
+                <button className="quick-tile q-gas" onClick={() => openCapture('GASTO')}>
+                  <span className="qt-icon">−</span>
+                  <span className="qt-label">GASTO</span>
+                </button>
+              </>
+            )}
+            <button className="quick-tile q-rep" style={{ gridColumn: '1 / -1' }} onClick={() => setActive('reportes')}>
               <span className="qt-icon">≡</span>
               <span className="qt-label">REPORTES</span>
             </button>

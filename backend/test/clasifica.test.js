@@ -64,3 +64,21 @@ test('totales: ingresos y gastos sin traspasos, con lo apartado a la vista', () 
   ], es);
   assert.deepStrictEqual(t, { ingreso: 1000, gasto: 300.3, neto: 699.7, traspasoEntra: 500, traspasoSale: 200 });
 });
+
+test('Reporte Financiero: sin categoría manda el tipo; un ingreso sin TIPO no sale como gasto', () => {
+  const sec = C.seccionador(cats, groups, guardada);
+  for (const categoria of ['', null, undefined, 'SIN CATEGORÍA']) {
+    assert.strictEqual(C.seccionDeMov(mov(categoria, 'INGRESO'), sec), 'ingreso', String(categoria));
+    assert.strictEqual(C.seccionDeMov(mov(categoria, 'GASTO'), sec), 'gasto', String(categoria));
+  }
+  // Lo que no depende de la categoría sigue igual
+  assert.strictEqual(C.seccionDeMov(mov('', 'INGRESO', { afecta_saldo: 0 }), sec), 'noafecta');
+  assert.strictEqual(C.seccionDeMov(mov('', 'INGRESO', { transfer_id: 't-1' }), sec), 'transfer');
+  // Si alguien puso SIN CATEGORÍA en traspasos, es traspaso igual que en las demás pantallas
+  const conTraspaso = C.seccionador(cats, groups, { 'SIN CATEGORÍA': 'transfer' });
+  assert.strictEqual(C.seccionDeMov(mov('', 'INGRESO'), conTraspaso), 'transfer');
+  // Con categoría manda la categoría, como antes
+  assert.strictEqual(C.seccionDeMov(mov('MERCANCIA', 'GASTO'), sec), 'costo');
+  assert.strictEqual(C.seccionDeMov(mov('VENTAS RUTAS', 'INGRESO'), sec), 'ingreso');
+  assert.strictEqual(C.seccionDeMov(mov('DEPOSITO EFECTIVO', 'INGRESO'), sec), 'transfer');
+});

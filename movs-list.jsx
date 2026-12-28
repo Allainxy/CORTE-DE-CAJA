@@ -349,13 +349,10 @@ const MovsListView = ({ movs, esTraspaso, cats, cajas = [], onEdit, onDelete, us
         <div className="actions-cell">
           {(() => {
             if (!user) return null;
-            const rol = user.rol;
-            if (rol === 'consulta') return null;
-            // editar: usuario edita propios; admin/gerente edita todo
-            const canEdit = (rol === 'admin' || rol === 'gerente') ||
-              (rol === 'usuario' && (m.user_id === user.id || m.usuario === user.nombre));
+            // editar: admin/gerente todo; usuario solo lo suyo que no venga de otro módulo (permisos.js)
+            const canEdit = KBotPermisos.puedeEditarMov(user, m);
             // borrar: solo admin y gerente, con PIN (lo maneja el handler)
-            const canDelete = rol === 'admin' || rol === 'gerente';
+            const canDelete = user.rol === 'admin' || user.rol === 'gerente';
             return (
               <>
                 {canEdit && <button className="ic-btn" onClick={() => onEdit(m)} title="Editar">✎</button>}

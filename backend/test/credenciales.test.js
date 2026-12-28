@@ -95,3 +95,14 @@ test('clave o PIN mal escritos muestran su mensaje y no cierran la sesión', { t
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('lo rechazado antes de esta versión se marca, para que no se capture dos veces', () => {
+  const { api, almacen } = cargarApp('http://127.0.0.1:1');
+  const op = (qid) => ({ qid, method: 'POST', path: '/api/movs', body: { id: qid } });
+  // El primero tiene el formato de la versión anterior (sin fid); el segundo es de esta
+  almacen.set('kbot_queue_failed', JSON.stringify([{ op: op('viejo'), error: 'x', ts: 1 }, { fid: 'f2', op: op('nuevo'), error: 'x', ts: 2 }]));
+  const vistos = () => JSON.parse(JSON.stringify(api.failedGet().map(f => [f.fid, !!f.previo])));
+  assert.deepStrictEqual(vistos(), [['viejo', true], ['f2', false]]);
+  api.failedAck(['f2']); // al guardar la lista, la marca del viejo no se pierde
+  assert.deepStrictEqual(vistos(), [['viejo', true]]);
+});

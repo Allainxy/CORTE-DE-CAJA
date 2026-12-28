@@ -89,6 +89,8 @@ function leerMov({ n, v, t }, sistema1904, avisar) {
     caja: texto(t.caja) || 'Caja Principal',
     usuario: texto(t.usuario),
     notas: texto(t.notas),
+    area: texto(t.area).slice(0, 80),
+    responsable: texto(t.responsable).slice(0, 80),
     grupo: texto(t.grupo) || null,
     afecta_saldo: ['0', 'NO'].includes(texto(v.afecta_saldo).toUpperCase()) ? 0 : 1,
   };

@@ -13,6 +13,8 @@ RUN npm install --omit=dev
 COPY backend/ ./
 # La regla de traspasos se comparte con la app (backend/lib/clasificacion.js la pide como ../../clasifica.js)
 COPY clasifica.js /clasifica.js
+# La de permisos por rol también (backend/lib/permisos.js la pide como ../../permisos.js)
+COPY permisos.js /permisos.js
 
 # Carpeta persistente para la BD (volumen en docker-compose)
 RUN mkdir -p /data

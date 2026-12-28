@@ -13,6 +13,8 @@ const CxpView = ({ cajas, cats, groups, user, saldoCaja, refreshAll }) => {
   const [verDetalle, setVerDetalle] = useState(null);
   const [abonandoA, setAbonandoA] = useState(null);
   const [verTerceros, setVerTerceros] = useState(false);
+  // Solo admin y gerente escriben en este módulo; los demás lo ven en solo lectura
+  const puedeEscribir = window.KBotPermisos.puede(user?.rol, 'cxp');
 
   const apiUrl = (document.querySelector('meta[name=api-url]')?.content || '').replace(/\/$/, '');
   const tok = KBotAPI.token();
@@ -71,7 +73,7 @@ const CxpView = ({ cajas, cats, groups, user, saldoCaja, refreshAll }) => {
           <button className="btn-ghost" onClick={() => setVerTerceros(true)} style={{ fontSize: 12 }}>
             👥 {direccion === 'PAGAR' ? 'PROVEEDORES' : 'CLIENTES'}
           </button>
-          {user?.rol !== 'consulta' && (
+          {puedeEscribir && (
             <button className="btn-primary" onClick={() => setCreando(true)}>
               + NUEVA CUENTA
             </button>
@@ -161,7 +163,7 @@ const CxpView = ({ cajas, cats, groups, user, saldoCaja, refreshAll }) => {
           <div style={{ padding: 32, textAlign: 'center', opacity: 0.7 }}>
             <div style={{ fontSize: 48, marginBottom: 12 }}>{direccion === 'PAGAR' ? '💳' : '📈'}</div>
             <p style={{ marginBottom: 12 }}>No hay cuentas {dirLabel.toLowerCase()} con estos filtros</p>
-            {user?.rol !== 'consulta' && (
+            {puedeEscribir && (
               <button className="btn-primary" onClick={() => setCreando(true)}>+ CREAR PRIMERA CUENTA</button>
             )}
           </div>
@@ -229,6 +231,7 @@ const CxpView = ({ cajas, cats, groups, user, saldoCaja, refreshAll }) => {
         <TercerosModal
           tipo={direccion === 'PAGAR' ? 'PROVEEDOR' : 'CLIENTE'}
           cats={cats}
+          user={user}
           onClose={() => { setVerTerceros(false); cargarTerceros(); }}
         />
       )}
@@ -293,7 +296,7 @@ function CuentaCard({ cxp, cats, onAbonar, onVer, onEditar, user }) {
 
       <div style={{ display: 'flex', gap: 6, marginTop: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
         <button className="btn-ghost" onClick={onVer} style={{ fontSize: 11 }}>VER DETALLE</button>
-        {user?.rol !== 'consulta' && cxp.saldo > 0.01 && cxp.estado !== 'CANCELADA' && (
+        {window.KBotPermisos.puede(user?.rol, 'cxp') && cxp.saldo > 0.01 && cxp.estado !== 'CANCELADA' && (
           <button className="btn-primary" onClick={onAbonar} style={{ fontSize: 11, padding: '6px 14px' }}>
             + {cxp.direccion === 'PAGAR' ? 'ABONAR PAGO' : 'REGISTRAR COBRO'}
           </button>
@@ -810,13 +813,14 @@ function AbonarModal({ cxp, cajas, saldoCaja, onClose, onSaved }) {
 function DetalleCxpModal({ cxpId, cats, cajas, onClose, onChanged, onAbonar, user }) {
   const [cxp, setCxp] = useState(null);
   const [loading, setLoading] = useState(true);
+  const puedeEscribir = window.KBotPermisos.puede(user?.rol, 'cxp');
 
   const cargar = async () => {
     setLoading(true);
     try {
       const apiUrl = (document.querySelector('meta[name=api-url]')?.content || '').replace(/\/$/, '');
       const tok = KBotAPI.token();
-      const r = await fetch(apiUrl + '/api/cxp/' + cxpId, { headers: { 'Authorization': 'Bearer ' + tok } });
+      const r = await fetch(apiUrl + '/api/cxp/' + cxpId,{ headers: { 'Authorization': 'Bearer ' + tok } });
       const data = await r.json();
       setCxp(data.cxp);
     } catch (e) { console.error(e); }
@@ -927,7 +931,7 @@ function DetalleCxpModal({ cxpId, cats, cajas, onClose, onChanged, onAbonar, use
           </div>
 
           {/* Botón abonar */}
-          {user?.rol !== 'consulta' && cxp.saldo > 0.01 && cxp.estado !== 'CANCELADA' && (
+          {puedeEscribir && cxp.saldo > 0.01 && cxp.estado !== 'CANCELADA' && (
             <button className="btn-primary" onClick={onAbonar} style={{ width: '100%', marginBottom: 12 }}>
               + REGISTRAR {cxp.direccion === 'PAGAR' ? 'PAGO' : 'COBRO'}
             </button>
@@ -965,7 +969,7 @@ function DetalleCxpModal({ cxpId, cats, cajas, onClose, onChanged, onAbonar, use
                       {fmtMXN(a.monto)}
                     </td>
                     <td style={{ padding: 6, textAlign: 'right' }}>
-                      {user?.rol !== 'consulta' && (
+                      {puedeEscribir && (
                         <button onClick={() => borrarAbono(a.id)} className="btn-ghost" style={{ fontSize: 10, padding: '2px 6px', color: 'var(--red, #E63946)' }}>
                           ✕
                         </button>
@@ -978,7 +982,7 @@ function DetalleCxpModal({ cxpId, cats, cajas, onClose, onChanged, onAbonar, use
           )}
         </div>
         <footer style={{ padding: 12, borderTop: '1px solid var(--ink-soft, #eee)', display: 'flex', gap: 8 }}>
-          {(user?.rol === 'admin' || user?.rol === 'gerente') && (
+          {puedeEscribir && (
             <button
               className="btn-ghost"
               onClick={borrarCuenta}
@@ -1001,10 +1005,11 @@ function DetalleCxpModal({ cxpId, cats, cajas, onClose, onChanged, onAbonar, use
 }
 
 // ===== Modal Terceros (catálogo) =====
-function TercerosModal({ tipo, cats, onClose }) {
+function TercerosModal({ tipo, cats, onClose, user }) {
   const [lista, setLista] = useState([]);
   const [loading, setLoading] = useState(true);
   const [nuevo, setNuevo] = useState(false);
+  const puedeEscribir = window.KBotPermisos.puede(user?.rol, 'cxp');
 
   const cargar = async () => {
     setLoading(true);
@@ -1032,11 +1037,13 @@ function TercerosModal({ tipo, cats, onClose }) {
           <button className="modal-close" onClick={onClose}>×</button>
         </header>
         <div style={{ padding: 16, maxHeight: '70vh', overflowY: 'auto' }}>
-          <div style={{ marginBottom: 12 }}>
-            <button className="btn-primary" onClick={() => setNuevo(!nuevo)} style={{ fontSize: 12 }}>
-              {nuevo ? '✕ Cancelar' : '+ NUEVO ' + tipo}
-            </button>
-          </div>
+          {puedeEscribir && (
+            <div style={{ marginBottom: 12 }}>
+              <button className="btn-primary" onClick={() => setNuevo(!nuevo)} style={{ fontSize: 12 }}>
+                {nuevo ? '✕ Cancelar' : '+ NUEVO ' + tipo}
+              </button>
+            </div>
+          )}
           {nuevo && (
             <NuevoTerceroInline
               tipo={tipo}

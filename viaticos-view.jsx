@@ -320,6 +320,8 @@ function ViaticosView(props) {
   const [showCrear, setShowCrear] = useState(false);
   const [showComprobar, setShowComprobar] = useState(null);
   const [showDetalle, setShowDetalle] = useState(null);
+  // Solo admin y gerente escriben en viáticos; los demás lo ven en solo lectura
+  const puedeEscribir = window.KBotPermisos.puede(props?.user?.rol, 'viaticos');
 
   const cargar = useCallback(async () => {
     setLoading(true);
@@ -356,9 +358,11 @@ function ViaticosView(props) {
           <span className="ver">v{VIATICOS_VERSION}</span>
           <span className="sub">anticipos · comprobación · ajuste automático de caja</span>
         </div>
-        <button className="vi-btn vi-btn-primary" onClick={() => setShowCrear(true)}>
-          + Nuevo anticipo
-        </button>
+        {puedeEscribir && (
+          <button className="vi-btn vi-btn-primary" onClick={() => setShowCrear(true)}>
+            + Nuevo anticipo
+          </button>
+        )}
       </div>
 
       {/* KPIs */}
@@ -484,7 +488,7 @@ function ViaticosView(props) {
                     </td>
                     <td><span className={'vi-badge vi-badge-' + v.estado.toLowerCase()}>{v.estado}</span></td>
                     <td style={{ whiteSpace: 'nowrap' }}>
-                      {isAbierto ? (
+                      {isAbierto && puedeEscribir ? (
                         <React.Fragment>
                           <button className="vi-btn vi-btn-success vi-btn-sm" onClick={() => setShowComprobar(v)} title="Comprobar viático">
                             📋 Comprobar
@@ -498,9 +502,11 @@ function ViaticosView(props) {
                           <button className="vi-btn vi-btn-ghost vi-btn-sm" onClick={() => setShowDetalle(v.id)} title="Ver detalle">
                             👁 Ver
                           </button>
-                          <button className="vi-btn vi-btn-danger vi-btn-sm" onClick={() => onCancelado(v.id)} style={{ marginLeft: 4 }} title="Revertir y eliminar">
-                            🗑
-                          </button>
+                          {puedeEscribir && (
+                            <button className="vi-btn vi-btn-danger vi-btn-sm" onClick={() => onCancelado(v.id)} style={{ marginLeft: 4 }} title="Revertir y eliminar">
+                              🗑
+                            </button>
+                          )}
                         </React.Fragment>
                       )}
                     </td>

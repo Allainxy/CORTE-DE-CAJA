@@ -425,6 +425,8 @@ function parseExtraPagos(comentario) {
 function VentasView(props) {
   const cajasFromApp = (props && props.cajas) || [];
   const [tab, setTab] = useState('DETALLE');
+  // Solo admin y gerente escriben en ventas; los demás lo ven en solo lectura
+  const puedeEscribir = window.KBotPermisos.puede(props?.user?.rol, 'ventas');
   const cajasActivas = useMemo(
     () => cajasFromApp.filter(c => !c.deleted && !c.archivada),
     [cajasFromApp]
@@ -450,7 +452,7 @@ function VentasView(props) {
       </div>
 
       {/* Form rápido sticky, siempre visible mientras navegues entre tabs */}
-      <StickyQuickForm cajas={cajasActivas} />
+      {puedeEscribir && <StickyQuickForm cajas={cajasActivas} />}
 
       <div className="vt-tabs">
         {tabs.map(t => (
@@ -462,12 +464,12 @@ function VentasView(props) {
         ))}
       </div>
 
-      {tab === 'DETALLE'  && <DetalleExcelPanel cajas={cajasActivas} key="DETALLE" />}
-      {tab === 'MAYOREO'  && <CanalSimplePanel canal="MAYOREO"  cajas={cajasActivas} key="MAYOREO" />}
-      {tab === 'DULCERIA' && <CanalSimplePanel canal="DULCERIA" cajas={cajasActivas} key="DULCERIA" />}
-      {tab === 'MAQUILA'  && <CanalSimplePanel canal="MAQUILA"  cajas={cajasActivas} key="MAQUILA" />}
+      {tab === 'DETALLE'  && <DetalleExcelPanel cajas={cajasActivas} puedeEscribir={puedeEscribir} key="DETALLE" />}
+      {tab === 'MAYOREO'  && <CanalSimplePanel canal="MAYOREO"  cajas={cajasActivas} puedeEscribir={puedeEscribir} key="MAYOREO" />}
+      {tab === 'DULCERIA' && <CanalSimplePanel canal="DULCERIA" cajas={cajasActivas} puedeEscribir={puedeEscribir} key="DULCERIA" />}
+      {tab === 'MAQUILA'  && <CanalSimplePanel canal="MAQUILA"  cajas={cajasActivas} puedeEscribir={puedeEscribir} key="MAQUILA" />}
       {tab === 'TOTALES'  && <TotalesPanel />}
-      {tab === 'GESTION'  && <GestionPanel />}
+      {tab === 'GESTION'  && <GestionPanel puedeEscribir={puedeEscribir} />}
     </div>
   );
 }
@@ -575,7 +577,7 @@ window.VentasView = VentasView;
 // =====================================================
 // PANEL DETALLE — AUTO-PRECARGADO (estilo AlphaPyme)
 // =====================================================
-function DetalleExcelPanel({ cajas }) {
+function DetalleExcelPanel({ cajas, puedeEscribir }) {
   const [fecha, setFecha] = useState(hoyISO());
   const [vendedores, setVendedores] = useState([]);
   const [cortes, setCortes] = useState([]); // cortes existentes del día
@@ -912,30 +914,36 @@ function DetalleExcelPanel({ cajas }) {
             <label className="vt-label">Fecha</label>
             <input type="date" className="vt-input" value={fecha} onChange={e => setFecha(e.target.value)} />
           </div>
-          <div>
-            <label className="vt-label">Caja efectivo (entradas + gastos + gasolina)</label>
-            <select className="vt-select" value={cajaEfecId} onChange={e => setCajaEfecId(e.target.value)}>
-              <option value="">— Selecciona —</option>
-              {cajas.filter(c => c.tipo === 'EFECTIVO').map(c =>
-                <option key={c.id} value={c.id}>{c.icon || '💵'} {c.nombre}</option>
-              )}
-            </select>
-          </div>
+          {puedeEscribir && (
+            <div>
+              <label className="vt-label">Caja efectivo (entradas + gastos + gasolina)</label>
+              <select className="vt-select" value={cajaEfecId} onChange={e => setCajaEfecId(e.target.value)}>
+                <option value="">— Selecciona —</option>
+                {cajas.filter(c => c.tipo === 'EFECTIVO').map(c =>
+                  <option key={c.id} value={c.id}>{c.icon || '💵'} {c.nombre}</option>
+                )}
+              </select>
+            </div>
+          )}
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
             <button className="vt-btn vt-btn-ghost vt-btn-sm" onClick={() => setFecha(hoyISO())}>HOY</button>
             <button className="vt-btn vt-btn-ghost vt-btn-sm" onClick={cargar} title="Refrescar">↻ Refrescar</button>
-            <button className="vt-btn vt-btn-primary" onClick={agregarFilaManual} disabled={cerrado}>+ Fila manual</button>
-            {/* HOTFIX_REABRIR_SIEMPRE_VISIBLE — ambos botones siempre visibles, Reabrir a la izquierda (naranja), Cerrar a la derecha (rojo) */}
-            <button className="vt-btn vt-btn-sm" onClick={() => setShowReabrirModal(true)}
-              style={{ background: '#F59E0B', color: '#fff', border: 'none', opacity: cerrado ? 1 : 0.85 }}
-              title={cerrado ? "Reabrir el día (requiere PIN admin/gerente)" : "El día está abierto — Reabrir solo aplica si fue cerrado"}>
-              🔓 Reabrir día
-            </button>
-            <button className="vt-btn vt-btn-sm" onClick={() => setShowCerrarModal(true)}
-              style={{ background: '#DC2626', color: '#fff', border: 'none', opacity: cerrado ? 0.85 : 1 }}
-              title={cerrado ? "El día ya está cerrado" : "Cerrar el día (requiere PIN admin/gerente)"}>
-              🔒 Cerrar día
-            </button>
+            {puedeEscribir && (
+              <React.Fragment>
+                <button className="vt-btn vt-btn-primary" onClick={agregarFilaManual} disabled={cerrado}>+ Fila manual</button>
+                {/* HOTFIX_REABRIR_SIEMPRE_VISIBLE — ambos botones siempre visibles, Reabrir a la izquierda (naranja), Cerrar a la derecha (rojo) */}
+                <button className="vt-btn vt-btn-sm" onClick={() => setShowReabrirModal(true)}
+                  style={{ background: '#F59E0B', color: '#fff', border: 'none', opacity: cerrado ? 1 : 0.85 }}
+                  title={cerrado ? "Reabrir el día (requiere PIN admin/gerente)" : "El día está abierto — Reabrir solo aplica si fue cerrado"}>
+                  🔓 Reabrir día
+                </button>
+                <button className="vt-btn vt-btn-sm" onClick={() => setShowCerrarModal(true)}
+                  style={{ background: '#DC2626', color: '#fff', border: 'none', opacity: cerrado ? 0.85 : 1 }}
+                  title={cerrado ? "El día ya está cerrado" : "Cerrar el día (requiere PIN admin/gerente)"}>
+                  🔒 Cerrar día
+                </button>
+              </React.Fragment>
+            )}
           </div>
         </div>
         {error && <div className="vt-error" style={{ marginTop: 12 }}>⚠ {error}</div>}
@@ -1013,13 +1021,13 @@ function DetalleExcelPanel({ cajas }) {
                       </span>
                     </td>
                     <td className="text">
-                      <input value={r.ruta || ''}
+                      <input readOnly={!puedeEscribir} value={r.ruta || ''}
                         onChange={e => onChangeField(fila.rowKey, 'ruta', e.target.value.toUpperCase())}
                         placeholder="—" />
                     </td>
                     <td>
                       {fila.rowKey.startsWith('x:') ? (
-                        <input className="text" value={r.vendedor_nombre || ''} style={{ textAlign: 'left' }}
+                        <input className="text" readOnly={!puedeEscribir} value={r.vendedor_nombre || ''} style={{ textAlign: 'left' }}
                           onChange={e => onChangeField(fila.rowKey, 'vendedor_nombre', e.target.value.toUpperCase())}
                           placeholder="Nombre manual" />
                       ) : (
@@ -1030,32 +1038,34 @@ function DetalleExcelPanel({ cajas }) {
                         </div>
                       )}
                     </td>
-                    <td><input type="number" step="0.01" value={r.venta_sistema || ''}
+                    <td><input type="number" step="0.01" readOnly={!puedeEscribir} value={r.venta_sistema || ''}
                       onChange={e => onChangeField(fila.rowKey, 'venta_sistema', e.target.value)} placeholder="0.00" /></td>
-                    <td><input type="number" step="0.01" value={r.efectivo || ''}
+                    <td><input type="number" step="0.01" readOnly={!puedeEscribir} value={r.efectivo || ''}
                       onChange={e => onChangeField(fila.rowKey, 'efectivo', e.target.value)} placeholder="0.00" /></td>
-                    <td><input type="number" step="0.01" value={r.cheque_vale || ''}
+                    <td><input type="number" step="0.01" readOnly={!puedeEscribir} value={r.cheque_vale || ''}
                       onChange={e => onChangeField(fila.rowKey, 'cheque_vale', e.target.value)} placeholder="0.00" /></td>
-                    <td><input type="number" step="0.01" value={r.tarjetas || ''}
+                    <td><input type="number" step="0.01" readOnly={!puedeEscribir} value={r.tarjetas || ''}
                       onChange={e => onChangeField(fila.rowKey, 'tarjetas', e.target.value)} placeholder="0.00" /></td>
-                    <td><input type="number" step="0.01" value={r.credito || ''}
+                    <td><input type="number" step="0.01" readOnly={!puedeEscribir} value={r.credito || ''}
                       onChange={e => onChangeField(fila.rowKey, 'credito', e.target.value)} placeholder="0.00" /></td>
-                    <td><input type="number" step="0.01" value={r.transferencia || ''}
+                    <td><input type="number" step="0.01" readOnly={!puedeEscribir} value={r.transferencia || ''}
                       onChange={e => onChangeField(fila.rowKey, 'transferencia', e.target.value)} placeholder="0.00" /></td>
-                    <td><input type="number" step="0.01" value={r.gastos || ''}
+                    <td><input type="number" step="0.01" readOnly={!puedeEscribir} value={r.gastos || ''}
                       onChange={e => onChangeField(fila.rowKey, 'gastos', e.target.value)} placeholder="0.00" /></td>
                     <td className={'calc ' + cls}>{dif.toFixed(2)}</td>
-                    <td><input type="number" step="0.01" value={r.devoluciones || ''}
+                    <td><input type="number" step="0.01" readOnly={!puedeEscribir} value={r.devoluciones || ''}
                       onChange={e => onChangeField(fila.rowKey, 'devoluciones', e.target.value)} placeholder="0.00" /></td>
-                    <td><input type="number" step="0.01" value={r.gasolina || ''}
+                    <td><input type="number" step="0.01" readOnly={!puedeEscribir} value={r.gasolina || ''}
                       onChange={e => onChangeField(fila.rowKey, 'gasolina', e.target.value)} placeholder="0.00" /></td>
                     <td className="actions-cell">
-                      {dirty && (
+                      {puedeEscribir && dirty && (
                         <button className="save" onClick={() => guardarFila(fila)} disabled={saving}>
                           {saving ? '…' : '💾'}
                         </button>
                       )}
-                      <button className="del" onClick={() => eliminarFila(fila)} title="Eliminar / Limpiar">✕</button>
+                      {puedeEscribir && (
+                        <button className="del" onClick={() => eliminarFila(fila)} title="Eliminar / Limpiar">✕</button>
+                      )}
                     </td>
                   </tr>
                 );
@@ -1167,7 +1177,7 @@ function DetalleExcelPanel({ cajas }) {
 // =====================================================
 // PANEL SIMPLE para MAYOREO / DULCERIA / MAQUILA
 // =====================================================
-function CanalSimplePanel({ canal, cajas }) {
+function CanalSimplePanel({ canal, cajas, puedeEscribir }) {
   const [ventas, setVentas] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filtroFecha, setFiltroFecha] = useState(hoyISO());
@@ -1201,7 +1211,9 @@ function CanalSimplePanel({ canal, cajas }) {
 
   return (
     <div>
-      <QuickFormSimple canal={canal} cajas={cajas} onSaved={() => { cargar(); window.kbotFullResync?.(); }} />
+      {puedeEscribir && (
+        <QuickFormSimple canal={canal} cajas={cajas} onSaved={() => { cargar(); window.kbotFullResync?.(); }} />
+      )}
 
       <div className="vt-card">
         <div className="vt-toolbar">
@@ -1235,7 +1247,7 @@ function CanalSimplePanel({ canal, cajas }) {
                   <th>Hora</th><th>Cliente</th>
                   {canal === 'DULCERIA' && <th>Pedido</th>}
                   <th>Comentario</th><th>Caja</th><th>Origen</th>
-                  <th className="num">Importe</th><th style={{ width: 50 }}></th>
+                  <th className="num">Importe</th>{puedeEscribir && <th style={{ width: 50 }}></th>}
                 </tr>
               </thead>
               <tbody>
@@ -1252,7 +1264,7 @@ function CanalSimplePanel({ canal, cajas }) {
                       <span className="vt-badge vt-badge-rapida">⚡ Rápida</span> :
                       <span style={{ color: 'var(--ink-soft)', fontSize: 11 }}>módulo</span>}</td>
                     <td className="num">{fmtMXN(v.importe)}</td>
-                    <td><button className="vt-btn vt-btn-danger vt-btn-sm" onClick={() => eliminar(v.id)}>✕</button></td>
+                    {puedeEscribir && <td><button className="vt-btn vt-btn-danger vt-btn-sm" onClick={() => eliminar(v.id)}>✕</button></td>}
                   </tr>
                 ))}
               </tbody>
@@ -1515,16 +1527,16 @@ function TotalesPanel() {
 // =====================================================
 // PANEL GESTIÓN (Rutas + Vendedores con TIPO)
 // =====================================================
-function GestionPanel() {
+function GestionPanel({ puedeEscribir }) {
   return (
     <div>
-      <RutasManager />
-      <VendedoresManager />
+      <RutasManager puedeEscribir={puedeEscribir} />
+      <VendedoresManager puedeEscribir={puedeEscribir} />
     </div>
   );
 }
 
-function RutasManager() {
+function RutasManager({ puedeEscribir }) {
   const [rutas, setRutas] = useState([]);
   const [loading, setLoading] = useState(true);
   const [nueva, setNueva] = useState('');
@@ -1567,17 +1579,19 @@ function RutasManager() {
   return (
     <div className="vt-card">
       <div className="vt-card-title">🛣 Catálogo de rutas</div>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 14, padding: 12, background: 'var(--bg-soft)', borderRadius: 'var(--radius-sm)', border: '1.5px solid var(--line)' }}>
-        <input className="vt-input" placeholder="Ej. RUTA 20" value={nueva}
-          onChange={e => setNueva(e.target.value.toUpperCase())}
-          onKeyDown={e => { if (e.key === 'Enter') agregar(); }} />
-        <button className="vt-btn vt-btn-primary" onClick={agregar}>+ Agregar</button>
-      </div>
+      {puedeEscribir && (
+        <div style={{ display: 'flex', gap: 8, marginBottom: 14, padding: 12, background: 'var(--bg-soft)', borderRadius: 'var(--radius-sm)', border: '1.5px solid var(--line)' }}>
+          <input className="vt-input" placeholder="Ej. RUTA 20" value={nueva}
+            onChange={e => setNueva(e.target.value.toUpperCase())}
+            onKeyDown={e => { if (e.key === 'Enter') agregar(); }} />
+          <button className="vt-btn vt-btn-primary" onClick={agregar}>+ Agregar</button>
+        </div>
+      )}
       {loading ? <div className="vt-empty">Cargando…</div> :
        rutasOrdenadas.length === 0 ? <div className="vt-empty">Sin rutas aún</div> :
        <div className="vt-table-wrap">
         <table className="vt-table">
-          <thead><tr><th>Nombre</th><th>Estado</th><th></th></tr></thead>
+          <thead><tr><th>Nombre</th><th>Estado</th>{puedeEscribir && <th></th>}</tr></thead>
           <tbody>
             {rutasOrdenadas.map(r => (
               <tr key={r.id} style={{ opacity: r.activa ? 1 : 0.55 }}>
@@ -1595,21 +1609,23 @@ function RutasManager() {
                     {r.activa ? 'ACTIVA' : 'INACTIVA'}
                   </span>
                 </td>
-                <td style={{ textAlign: 'right' }}>
-                  {editing?.id === r.id ? (
-                    <React.Fragment>
-                      <button className="vt-btn vt-btn-primary vt-btn-sm" onClick={guardarEdit}>OK</button>
-                      <button className="vt-btn vt-btn-ghost vt-btn-sm" onClick={() => setEditing(null)} style={{ marginLeft: 4 }}>✕</button>
-                    </React.Fragment>
-                  ) : (
-                    <React.Fragment>
-                      <button className="vt-btn vt-btn-ghost vt-btn-sm" onClick={() => setEditing({ id: r.id, nombre: r.nombre })} title="Editar">✎</button>
-                      <button className="vt-btn vt-btn-ghost vt-btn-sm" onClick={() => toggle(r)} style={{ marginLeft: 4 }} title={r.activa ? 'Inactivar' : 'Activar'}>
-                        {r.activa ? '⏸' : '▶'}
-                      </button>
-                    </React.Fragment>
-                  )}
-                </td>
+                {puedeEscribir && (
+                  <td style={{ textAlign: 'right' }}>
+                    {editing?.id === r.id ? (
+                      <React.Fragment>
+                        <button className="vt-btn vt-btn-primary vt-btn-sm" onClick={guardarEdit}>OK</button>
+                        <button className="vt-btn vt-btn-ghost vt-btn-sm" onClick={() => setEditing(null)} style={{ marginLeft: 4 }}>✕</button>
+                      </React.Fragment>
+                    ) : (
+                      <React.Fragment>
+                        <button className="vt-btn vt-btn-ghost vt-btn-sm" onClick={() => setEditing({ id: r.id, nombre: r.nombre })} title="Editar">✎</button>
+                        <button className="vt-btn vt-btn-ghost vt-btn-sm" onClick={() => toggle(r)} style={{ marginLeft: 4 }} title={r.activa ? 'Inactivar' : 'Activar'}>
+                          {r.activa ? '⏸' : '▶'}
+                        </button>
+                      </React.Fragment>
+                    )}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -1735,7 +1751,7 @@ const f4Input = { width: '100%', padding: 10, borderRadius: 6, border: '1px soli
   document.head.appendChild(style);
 })();
 
-function VendedoresManager() {
+function VendedoresManager({ puedeEscribir }) {
   const [vendedores, setVendedores] = useState([]);
   const [rutas, setRutas] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -1801,54 +1817,56 @@ function VendedoresManager() {
   return (
     <div className="vt-card">
       <div className="vt-card-title">👥 Catálogo de vendedores / distribuidores</div>
-      <div style={{ display: 'grid', gap: 8, marginBottom: 14, padding: 12, background: 'var(--bg-soft)',
-                    borderRadius: 'var(--radius-sm)', border: '1.5px solid var(--line)',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr)) auto' }}>
-        <div>
-          <label className="vt-label">Tipo</label>
-          <select className="vt-select" value={nuevo.tipo} onChange={e => setNuevo({ ...nuevo, tipo: e.target.value })}>
-            <option value="AUTOVENTA">AUTOVENTA</option>
-            <option value="DISTRIBUIDOR">DISTRIBUIDOR</option>
-          </select>
+      {puedeEscribir && (
+        <div style={{ display: 'grid', gap: 8, marginBottom: 14, padding: 12, background: 'var(--bg-soft)',
+                      borderRadius: 'var(--radius-sm)', border: '1.5px solid var(--line)',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr)) auto' }}>
+          <div>
+            <label className="vt-label">Tipo</label>
+            <select className="vt-select" value={nuevo.tipo} onChange={e => setNuevo({ ...nuevo, tipo: e.target.value })}>
+              <option value="AUTOVENTA">AUTOVENTA</option>
+              <option value="DISTRIBUIDOR">DISTRIBUIDOR</option>
+            </select>
+          </div>
+          <div>
+            <label className="vt-label">Código</label>
+            <input className="vt-input mono" placeholder="H001" value={nuevo.sys_code}
+              onChange={e => setNuevo({ ...nuevo, sys_code: e.target.value.toUpperCase() })} />
+          </div>
+          <div style={{ gridColumn: 'span 2' }}>
+            <label className="vt-label">Nombre completo</label>
+            <input className="vt-input" placeholder="Nombre del vendedor" value={nuevo.nombre}
+              onChange={e => setNuevo({ ...nuevo, nombre: e.target.value })} />
+          </div>
+          <div>
+            <label className="vt-label">Ruta default</label>
+            <select className="vt-select" value={nuevo.ruta_default}
+              onChange={e => setNuevo({ ...nuevo, ruta_default: e.target.value })}>
+              <option value="">—</option>
+              {rutas.map(r => <option key={r.id} value={r.nombre}>{r.nombre}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="vt-label">Zona</label>
+            <input className="vt-input" placeholder="PACHUCA" value={nuevo.notas}
+              onChange={e => setNuevo({ ...nuevo, notas: e.target.value.toUpperCase() })} />
+          </div>
+          <div>
+            <label className="vt-label">Teléfono</label>
+            <input className="vt-input" placeholder="55..." value={nuevo.telefono}
+              onChange={e => setNuevo({ ...nuevo, telefono: e.target.value })} />
+          </div>
+          <div style={{ display: 'flex', alignItems: 'end' }}>
+            <button className="vt-btn vt-btn-primary" onClick={agregar} disabled={!nuevo.nombre.trim()}>+ Agregar</button>
+          </div>
         </div>
-        <div>
-          <label className="vt-label">Código</label>
-          <input className="vt-input mono" placeholder="H001" value={nuevo.sys_code}
-            onChange={e => setNuevo({ ...nuevo, sys_code: e.target.value.toUpperCase() })} />
-        </div>
-        <div style={{ gridColumn: 'span 2' }}>
-          <label className="vt-label">Nombre completo</label>
-          <input className="vt-input" placeholder="Nombre del vendedor" value={nuevo.nombre}
-            onChange={e => setNuevo({ ...nuevo, nombre: e.target.value })} />
-        </div>
-        <div>
-          <label className="vt-label">Ruta default</label>
-          <select className="vt-select" value={nuevo.ruta_default}
-            onChange={e => setNuevo({ ...nuevo, ruta_default: e.target.value })}>
-            <option value="">—</option>
-            {rutas.map(r => <option key={r.id} value={r.nombre}>{r.nombre}</option>)}
-          </select>
-        </div>
-        <div>
-          <label className="vt-label">Zona</label>
-          <input className="vt-input" placeholder="PACHUCA" value={nuevo.notas}
-            onChange={e => setNuevo({ ...nuevo, notas: e.target.value.toUpperCase() })} />
-        </div>
-        <div>
-          <label className="vt-label">Teléfono</label>
-          <input className="vt-input" placeholder="55..." value={nuevo.telefono}
-            onChange={e => setNuevo({ ...nuevo, telefono: e.target.value })} />
-        </div>
-        <div style={{ display: 'flex', alignItems: 'end' }}>
-          <button className="vt-btn vt-btn-primary" onClick={agregar} disabled={!nuevo.nombre.trim()}>+ Agregar</button>
-        </div>
-      </div>
+      )}
 
       {loading ? <div className="vt-empty">Cargando…</div> :
        vendedores.length === 0 ? <div className="vt-empty">Sin vendedores aún</div> :
        <div className="vt-table-wrap">
         <table className="vt-table">
-          <thead><tr><th>Tipo</th><th>Código</th><th>Nombre</th><th>Ruta default</th><th>Zona</th><th>Teléfono</th><th>Estado</th><th>Acciones</th></tr></thead>
+          <thead><tr><th>Tipo</th><th>Código</th><th>Nombre</th><th>Ruta default</th><th>Zona</th><th>Teléfono</th><th>Estado</th>{puedeEscribir && <th>Acciones</th>}</tr></thead>
           <tbody>
             {vendedores.map(v => (
               <tr key={v.id} style={{ opacity: v.activo ? 1 : 0.55 }}>
@@ -1902,16 +1920,18 @@ function VendedoresManager() {
                         {v.activo ? 'ACTIVO' : 'INACTIVO'}
                       </span>
                     </td>
-                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      <button className="vt-btn vt-btn-ghost vt-btn-sm" onClick={() => setEditing({
-                        id: v.id, nombre: v.nombre, sys_code: v.sys_code, ruta_default: v.ruta_default,
-                        telefono: v.telefono, tipo: v.tipo, notas: v.notas
-                      })} title="Editar">✎</button>
-                      <button className="vt-btn vt-btn-ghost vt-btn-sm" onClick={() => toggle(v)} style={{ marginLeft: 4 }} title={v.activo ? 'Inactivar' : 'Reactivar'}>
-                        {v.activo ? '⏸' : '▶'}
-                      </button>
-                      <button className="vt-btn vt-btn-danger vt-btn-sm" onClick={() => eliminarPermanente(v)} style={{ marginLeft: 4 }} title="ELIMINAR PERMANENTE">🗑</button>
-                    </td>
+                    {puedeEscribir && (
+                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <button className="vt-btn vt-btn-ghost vt-btn-sm" onClick={() => setEditing({
+                          id: v.id, nombre: v.nombre, sys_code: v.sys_code, ruta_default: v.ruta_default,
+                          telefono: v.telefono, tipo: v.tipo, notas: v.notas
+                        })} title="Editar">✎</button>
+                        <button className="vt-btn vt-btn-ghost vt-btn-sm" onClick={() => toggle(v)} style={{ marginLeft: 4 }} title={v.activo ? 'Inactivar' : 'Reactivar'}>
+                          {v.activo ? '⏸' : '▶'}
+                        </button>
+                        <button className="vt-btn vt-btn-danger vt-btn-sm" onClick={() => eliminarPermanente(v)} style={{ marginLeft: 4 }} title="ELIMINAR PERMANENTE">🗑</button>
+                      </td>
+                    )}
                   </React.Fragment>
                 )}
               </tr>

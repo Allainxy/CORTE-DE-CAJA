@@ -27,7 +27,9 @@ function _cmtNotify(msg, tipo) {
   alert(msg);
 }
 
-function ComisionesMensualesTab() {
+function ComisionesMensualesTab({ user }) {
+  // Es parte de Nómina: solo admin y gerente capturan o cierran
+  const puedeEscribir = window.KBotPermisos.puede(user?.rol, 'nomina');
   const [periodos, setPeriodos] = React.useState([]);
   const [periodoActivo, setPeriodoActivo] = React.useState(null);
   const [detalle, setDetalle] = React.useState(null);
@@ -130,9 +132,11 @@ function ComisionesMensualesTab() {
             Solo vendedores ruta · captura manual mensual · genera GASTO al cerrar
           </p>
         </div>
-        <button onClick={() => setShowNewModal(true)} style={btnPrimary}>
-          + Nuevo periodo mensual
-        </button>
+        {puedeEscribir && (
+          <button onClick={() => setShowNewModal(true)} style={btnPrimary}>
+            + Nuevo periodo mensual
+          </button>
+        )}
       </div>
 
       <div style={{ marginBottom: 16 }}>
@@ -177,7 +181,7 @@ function ComisionesMensualesTab() {
                     <td style={td}>{p.empleado_nombre}</td>
                     <td style={tdR}>{fmt(p.ventas_mes)}</td>
                     <td style={tdR}>
-                      <input type="number" step="0.01" disabled={cerrado}
+                      <input type="number" step="0.01" disabled={cerrado || !puedeEscribir}
                         defaultValue={p.porcentaje || ''}
                         onBlur={e => {
                           const v = e.target.value === '' ? null : parseFloat(e.target.value);
@@ -186,19 +190,19 @@ function ComisionesMensualesTab() {
                         style={inputCell} />
                     </td>
                     <td style={tdR}>
-                      <input type="number" step="0.01" disabled={cerrado}
+                      <input type="number" step="0.01" disabled={cerrado || !puedeEscribir}
                         defaultValue={p.bono_base || 0}
                         onBlur={e => actualizarPago(p.id, 'bono_base', parseFloat(e.target.value) || 0)}
                         style={inputCell} />
                     </td>
                     <td style={tdR}>
-                      <input type="number" step="0.01" disabled={cerrado}
+                      <input type="number" step="0.01" disabled={cerrado || !puedeEscribir}
                         defaultValue={p.comisiones_manuales || 0}
                         onBlur={e => actualizarPago(p.id, 'comisiones_manuales', parseFloat(e.target.value) || 0)}
                         style={inputCell} />
                     </td>
                     <td style={td}>
-                      <input type="text" disabled={cerrado}
+                      <input type="text" disabled={cerrado || !puedeEscribir}
                         defaultValue={p.observaciones || ''}
                         onBlur={e => actualizarPago(p.id, 'observaciones', e.target.value)}
                         style={{ ...inputCell, textAlign: 'left' }} />
@@ -219,7 +223,7 @@ function ComisionesMensualesTab() {
           </div>
 
           <div style={{ marginTop: 16, display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
-            {!cerrado && (
+            {!cerrado && puedeEscribir && (
               <button
                 disabled={!detalle.total || detalle.total <= 0}
                 onClick={() => setShowCloseModal(true)}

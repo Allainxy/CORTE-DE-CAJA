@@ -45,6 +45,11 @@ window.KBotAPI = (function () {
   const enabled = () => !!BASE;
   const token = () => localStorage.getItem(TOKEN_KEY);
   const user = () => { try { return JSON.parse(localStorage.getItem(USER_KEY)); } catch { return null; } };
+  // El rol lo manda el servidor en cada sincronización (miRol): se guarda con el usuario
+  function setRol(rol) {
+    const u = user();
+    if (u && rol && u.rol !== rol) localStorage.setItem(USER_KEY, JSON.stringify({ ...u, rol }));
+  }
   // Offset de reloj vs servidor (se recalibra en cada sync). logicalNow() da un
   // timestamp normalizado al reloj del server para sellar movs (last-write-wins).
   let clockOffset = parseInt(localStorage.getItem('kbot_clock_offset') || '0', 10) || 0;
@@ -91,7 +96,7 @@ window.KBotAPI = (function () {
   }
   function queueAdd(op) {
     const q = queueGet();
-    q.push({ ...op, ts: Date.now(), qid: newQid(), epoch: tabEpoch || null });
+    q.push({ ...op, uid: user()?.id, ts: Date.now(), qid: newQid(), epoch: tabEpoch || null });
     queueSet(q);
   }
   function queueGet() {
@@ -187,7 +192,7 @@ window.KBotAPI = (function () {
     list.filter(o => ids.has(o.qid)).forEach(o => {
       const { review_reason, review_at, ...op } = o;
       const body = op.body && op.path === '/api/movs' ? { ...op.body, updated_at: logicalNow() } : op.body;
-      q.push({ ...op, body, epoch: ep, ts: Date.now() });
+      q.push({ ...op, uid: user()?.id, body, epoch: ep, ts: Date.now() }); // lo envía quien reenvía
     });
     queueSet(q);
     reviewSet(list.filter(o => !ids.has(o.qid)));
@@ -208,6 +213,59 @@ window.KBotAPI = (function () {
     return true;                                    // resto de 4xx (p.ej. 400, 409) → permanente
   }
 
+  // ── Cambios rechazados por el servidor ──────────────────────────────────────
+  // Lo rechazado (4xx) NO se guardó: queda aquí con su motivo y la app lo muestra hasta que
+  // alguien lo da por visto. Darlo por visto solo lo marca; los datos no se borran.
+  const FAILED_KEY = 'kbot_queue_failed';
+  function failedAll() {
+    let list = [];
+    try { list = JSON.parse(localStorage.getItem(FAILED_KEY) || '[]'); } catch (_) { return []; }
+    // Sin fid = lo guardó una versión anterior, que no avisaba: se marca (y la marca se conserva)
+    return list.map((f, i) => f.fid ? f : { ...f, fid: f.op?.qid || f.ts + '-' + i, previo: true });
+  }
+  const failedGet = () => failedAll().filter(f => !f.visto && f.op);
+  function failedSave(list) {
+    localStorage.setItem(FAILED_KEY, JSON.stringify(list));
+    window.dispatchEvent(new Event('kbot-failed-changed'));
+  }
+  function failedAck(fids) {
+    const ids = new Set(fids);
+    failedSave(failedAll().map(f => ids.has(f.fid) ? { ...f, visto: Date.now() } : f));
+  }
+  // Si la operación puede dar de alta registros: en qué almacén local quedan y con qué ids
+  const STORE_DE_ALTA = { '/api/movs': 'movs', '/api/movs/bulk': 'movs', '/api/cats': 'cats', '/api/groups': 'groups', '/api/budgets': 'budgets' };
+  function altaDe(op) {
+    const store = op.method === 'POST' && STORE_DE_ALTA[op.path];
+    if (!store) return null;
+    const regs = op.path === '/api/movs/bulk' ? (op.body?.items || []) : [op.body];
+    const ids = regs.map(x => x?.id).filter(Boolean);
+    return ids.length ? { store, ids } : null;
+  }
+  // Altas rechazadas por permiso: si el servidor de verdad no las tiene, se quita el registro
+  // fantasma de este dispositivo (sus datos siguen en el aviso). Si no se puede consultar,
+  // queda pendiente para la siguiente sincronización.
+  async function quitarFantasmas() {
+    const pendientes = failedAll().filter(f => f.fantasma === 'pendiente');
+    if (!pendientes.length || !window.KBotDB || !enabled() || !token() || !navigator.onLine || resetPending()) return;
+    const quitados = [];          // [{ store, id }]
+    const resueltos = new Map();  // fid → 'quitado' | 'en-servidor'
+    try {
+      const srv = await req('/api/sync?since=0'); // solo consulta: no mueve kbot_since
+      for (const f of pendientes) {
+        const { store, ids } = altaDe(f.op);
+        if (!Array.isArray(srv[store])) continue;
+        const enCola = new Set(queueGet().flatMap(op => altaDe(op)?.ids || []));
+        if (ids.some(id => enCola.has(id))) continue; // aún falta enviar algo de ese registro
+        const enServidor = new Set(srv[store].map(x => x.id));
+        const fantasmas = ids.filter(id => !enServidor.has(id));
+        for (const id of fantasmas) { await window.KBotDB.del(store, id); quitados.push({ store, id }); }
+        resueltos.set(f.fid, fantasmas.length ? 'quitado' : 'en-servidor');
+      }
+    } catch (e) { console.warn('No se pudo revisar lo rechazado (se reintentará)', e); }
+    if (quitados.length) window.dispatchEvent(new CustomEvent('kbot-fantasmas', { detail: quitados }));
+    if (resueltos.size) failedSave(failedAll().map(f => resueltos.has(f.fid) ? { ...f, fantasma: resueltos.get(f.fid) } : f));
+  }
+
   // Un solo envío de la cola a la vez por pestaña (arranque, auto-sync, evento 'online',
   // syncMov…): así nadie reescribe la cola a medio envío.
   // Si alguien pide enviar mientras hay un envío en vuelo (p.ej. otra captura), se repite al
@@ -218,7 +276,7 @@ window.KBotAPI = (function () {
     if (flushInflight) { flushAgain = true; return flushInflight; }
     flushInflight = (async () => {
       let n = 0;
-      do { flushAgain = false; n += await doFlushQueue(); } while (flushAgain && !resetPending());
+      do { flushAgain = false; n += await doFlushQueue(); await quitarFantasmas(); } while (flushAgain && !resetPending());
       return n;
     })().finally(() => { flushInflight = null; });
     return flushInflight;
@@ -243,6 +301,9 @@ window.KBotAPI = (function () {
       // servidor ya fue restaurado alguna vez: no se envía sola, pasa a revisión
       const otraCopia = op.epoch ? (!ep.legacy && op.epoch !== ep.epoch) : !!ep.at;
       if (otraCopia) { moveToReview([op], op.epoch ? 'epoch-distinto' : 'sin-epoch'); hechos.add(op.qid); continue; }
+      // Lo de otra persona en este equipo espera a que vuelva a entrar: con esta sesión el
+      // servidor lo rechazaría (y se borraría de aquí) o quedaría a nombre de quien no es
+      if (op.uid && op.uid !== user()?.id) continue;
       try {
         await req(op.path, { method: op.method, body: op.body ? JSON.stringify(op.body) : undefined });
         ok++;
@@ -251,12 +312,13 @@ window.KBotAPI = (function () {
         if (e.code === 'DB_EPOCH_STALE') { markStale(e.epoch); break; } // la BD se restauró durante el envío
         if (isPermanentError(e)) {
           // Error permanente: descartar de la cola para no atascarla. Se guarda
-          // en una dead-letter para conservar el rastro, y se continúa.
+          // con su motivo para avisar en pantalla, y se continúa.
           console.error('Sync: descartando op permanentemente fallida', op, e);
           try {
-            const dead = JSON.parse(localStorage.getItem('kbot_queue_failed') || '[]');
-            dead.push({ op, error: e.message, status: e.status, ts: Date.now() });
-            localStorage.setItem('kbot_queue_failed', JSON.stringify(dead));
+            failedSave([...failedAll(), {
+              fid: newQid(), op, error: e.message, status: e.status, code: e.code, ts: Date.now(),
+              fantasma: e.code === 'SIN_PERMISO' && altaDe(op) ? 'pendiente' : undefined
+            }]);
           } catch (_) { /* localStorage lleno/corrupto: aún así descartamos la op */ }
           hechos.add(op.qid);
           continue;
@@ -403,7 +465,7 @@ window.KBotAPI = (function () {
   window.addEventListener('online', () => flushQueue());
 
   return {
-    enabled, token, user, login, logout,
+    enabled, token, user, setRol, login, logout, failedGet, failedAck,
     pull, pullFull, logicalNow, syncMov, deleteMov, deleteMovWithPin, deleteTransfer, transferir,
     syncCaja, updateCaja, archivarCaja, deleteCaja,
     syncCat, deleteCat, updateCat, syncGroup, deleteGroup, updateGroup,

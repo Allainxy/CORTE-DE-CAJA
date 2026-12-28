@@ -11,6 +11,31 @@ El proyecto sigue [versionado semántico](https://semver.org/lang/es/) — `MAYO
 
 ---
 
+## [1.20.0] — 2026-12-27
+
+### ✨ Added
+
+- **Hoja de caja**: pantalla nueva que se ve y se usa como una hoja de Excel. Tiene las columnas MES, SEMANA, FECHA, CONCEPTO, TIPO, ÁREA, RESPONSABLE, INGRESOS y EGRESOS, y una pestaña por caja.
+  - Se escribe directo en las celdas y el renglón se guarda solo al pasar a otro. MES y SEMANA salen de la fecha.
+  - Se pueden pegar varios renglones desde Excel; quedan pendientes hasta pulsar «Guardar», con sus errores y los posibles repetidos a la vista.
+  - Lo que se está escribiendo no se pierde al recargar la página.
+  - Lo que viene de otros módulos (ventas, nómina, compras, etc.) se ve, pero se corrige en su módulo.
+  - Antes de dejar en negativo una caja que no lo permite, pregunta, igual que la captura normal.
+- **ÁREA y RESPONSABLE** en los movimientos. Se capturan en la Hoja de caja y van también en la plantilla, la importación y la exportación de datos.
+- **Permisos por usuario**, según su rol:
+  - Administrador y gerente: capturan, corrigen y borran como siempre.
+  - Usuario: captura movimientos, corrige los que él capturó a mano, hace arqueos y puede crear categorías.
+  - Consulta: solo ve.
+- Si el servidor no acepta un cambio, la app lo avisa en pantalla con sus datos hasta que alguien lo dé por visto.
+
+### 🐛 Fixed
+
+- En el Reporte Financiero, un ingreso sin categoría ya se cuenta como ingreso y no como gasto.
+- Se quitó de Caja del día el acceso «Importar XML», que dejaba la pantalla en blanco.
+- Versión de recursos `2026-12-27a`.
+
+---
+
 ## [1.19.0] — 2026-12-26
 
 ### ✨ Added

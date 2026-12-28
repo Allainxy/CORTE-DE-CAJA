@@ -1,0 +1,262 @@
+/* hoja.css — Hoja de caja (vista tipo Excel). Todo lleva el prefijo hj- y usa las variables
+   de color de styles.css, así funciona en claro y en oscuro. */
+
+/* La hoja usa todo el ancho y un encabezado más bajo: caben más renglones */
+.view.hj-view { max-width: none; padding-top: 14px; padding-bottom: 70px; }
+.hj-view .view-head { margin-bottom: 10px; align-items: center; }
+.hj-view .view-title { font-size: 26px; }
+
+/* ---------- Encabezado: aporte y resumen ---------- */
+.hj-aporte {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px;
+  background: var(--surface);
+  border: 2px solid var(--line-strong);
+  border-left: 6px solid var(--green);
+  border-radius: var(--radius-sm);
+  padding: 8px 14px;
+  font-size: 12px;
+}
+.hj-aporte strong { font-family: var(--f-display); font-size: 12px; text-transform: uppercase; }
+.hj-aporte b { font-size: 16px; }
+.hj-aporte-falta b { color: var(--orange); }
+
+.hj-nota {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  margin-bottom: 10px; padding: 8px 12px;
+  background: var(--surface-2); border: 1.5px solid var(--line); border-radius: var(--radius-sm);
+  font-size: 13px;
+}
+.hj-nota-alerta { border-color: var(--yellow); background: rgba(255, 184, 0, 0.14); }
+
+.hj-resumen {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: var(--surface);
+  border: 2px solid var(--line-strong); border-radius: var(--radius-sm);
+  margin-bottom: 10px;
+}
+.hj-resumen > div { display: flex; flex-direction: column; padding: 5px 14px; min-width: 0; }
+.hj-resumen > div + div { border-left: 1px solid var(--line); }
+.hj-resumen span { font-family: var(--f-mono); font-size: 10px; letter-spacing: 0.08em; color: var(--ink-soft); }
+.hj-resumen strong { font-family: var(--f-mono); font-variant-numeric: tabular-nums; font-size: 18px; overflow-wrap: anywhere; }
+.hj-pos { color: var(--green); }
+.hj-neg { color: var(--red); }
+.hj-traspasos { font-size: 12px; color: var(--ink-soft); margin-bottom: 10px; }
+
+.hj-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+.hj-barra select { width: auto; }
+.hj-barra button:disabled { opacity: 0.6; cursor: default; }
+.hj-rango { font-family: var(--f-mono); font-size: 10px; color: var(--ink-soft); }
+.hj-hueco { flex: 1; }
+
+/* ---------- Libro: fórmula, hoja, estado y pestañas ---------- */
+.hj-libro {
+  background: var(--surface);
+  border: 2px solid var(--line-strong); border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.hj-fx { display: flex; align-items: stretch; border-bottom: 2px solid var(--line); min-height: 30px; }
+.hj-ref {
+  width: 60px; flex: none; display: grid; place-items: center;
+  border-right: 1px solid var(--line); font-size: 12px; font-weight: 700;
+}
+.hj-fx-signo {
+  flex: none; display: grid; place-items: center; padding: 0 10px;
+  border-right: 1px solid var(--line); font-style: italic; color: var(--ink-soft); font-size: 12px;
+}
+.hj-fx input {
+  flex: 1; min-width: 0; border: 0; outline: 0; padding: 4px 8px;
+  background: transparent; color: var(--ink); font-size: 13px;
+}
+.hj-fx input:focus { box-shadow: inset 0 0 0 2px var(--green); }
+
+/* container-type: los mensajes miden contra el ancho visible de la hoja */
+.hj-scroll { overflow: auto; max-height: calc(100vh - 364px); min-height: 290px; container-type: inline-size; }
+
+.hj-tabla {
+  border-collapse: separate; border-spacing: 0; table-layout: fixed;
+  width: 100%; min-width: 1100px; font-size: 13px;
+}
+.hj-col-num { width: 44px; }
+.hj-col-mes { width: 84px; }
+.hj-col-semana { width: 76px; }
+.hj-col-fecha { width: 90px; }
+.hj-col-tipo { width: 142px; }
+.hj-col-area { width: 100px; }
+.hj-col-responsable { width: 112px; }
+.hj-col-ingreso, .hj-col-egreso { width: 98px; }
+.hj-col-marcas { width: 124px; }
+/* CONCEPTO se queda con lo que sobra */
+
+.hj-tabla th, .hj-tabla td {
+  height: 30px; padding: 0 6px;
+  border-right: 1px solid var(--line); border-bottom: 1px solid var(--line);
+  text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  cursor: cell;
+}
+
+.hj-tabla thead th {
+  position: sticky; z-index: 3; cursor: default;
+  background: var(--surface-2); text-align: center; font-size: 11px;
+}
+.hj-letras th { top: 0; height: 22px; font-weight: 500; color: var(--ink-soft); }
+.hj-titulos th { top: 22px; font-weight: 800; letter-spacing: 0.04em; border-bottom-width: 2px; }
+.hj-tabla .hj-letra-activa { color: var(--ink); font-weight: 800; box-shadow: inset 0 -3px 0 var(--green); }
+
+/* Número de renglón fijo a la izquierda */
+.hj-tabla .hj-num {
+  position: sticky; left: 0; z-index: 2;
+  background: var(--surface-2); color: var(--ink-soft);
+  text-align: center; padding: 0 2px;
+  font-family: var(--f-mono); font-size: 11px; font-weight: 500;
+  cursor: pointer;
+}
+.hj-tabla thead .hj-num { z-index: 4; }
+.hj-candado { font-size: 8px; margin-left: 2px; }
+
+.hj-tabla .hj-monto { text-align: right; font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+.hj-tabla .hj-ingreso { color: var(--green); }
+.hj-tabla .hj-egreso { color: var(--red); }
+.hj-tabla .hj-calc { color: var(--ink-soft); font-size: 11px; }
+.hj-pista { color: var(--ink-soft); opacity: 0.7; font-style: italic; }
+
+/* ---------- Estados de renglón y de celda ---------- */
+.hj-tabla tr.hj-solo td { background: var(--bg-soft); color: var(--ink-soft); }
+.hj-tabla tr.hj-pendiente td { background: rgba(255, 184, 0, 0.16); }
+.hj-tabla tr.hj-pendiente .hj-num { background: var(--yellow); color: #1A1410; }
+.hj-tabla tr.hj-cambiada td { background: rgba(255, 184, 0, 0.1); }
+.hj-tabla tr.hj-hoy .hj-num { box-shadow: inset 4px 0 0 var(--green); }
+.hj-tabla tr.hj-fila-activa .hj-num { color: var(--ink); font-weight: 800; }
+
+.hj-tabla td.hj-celda-falta { background: rgba(255, 107, 53, 0.14); }
+.hj-tabla td.hj-celda-error { background: rgba(230, 57, 70, 0.18); box-shadow: inset 0 0 0 1.5px var(--red); }
+.hj-tabla td.hj-seleccion { box-shadow: inset 0 0 0 2px var(--green); outline: 0; }
+
+.hj-tabla td.hj-con-campo { padding: 0; cursor: text; }
+.hj-tabla td.hj-con-campo:focus-within { box-shadow: inset 0 0 0 2px var(--green); background: var(--surface); }
+.hj-campo { display: flex; align-items: stretch; height: 29px; }
+.hj-campo input {
+  flex: 1; min-width: 0; width: 100%; border: 0; outline: 0; padding: 0 6px;
+  background: transparent; color: inherit; font-family: inherit; font-size: inherit;
+  text-align: inherit;
+  scroll-margin: 60px 160px 40px 50px; /* que no quede bajo los títulos */
+}
+.hj-flecha {
+  flex: none; width: 20px; padding: 0; border: 0; border-left: 1px solid var(--line);
+  background: var(--surface-2); color: var(--ink); font-size: 11px;
+}
+
+.hj-tabla td.hj-marcas { padding: 0 4px; cursor: default; }
+.hj-chip {
+  display: inline-block; margin-right: 4px; padding: 1px 5px;
+  border: 1px solid var(--line); border-radius: 4px;
+  background: var(--surface); color: var(--ink-soft);
+  font-size: 9px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.02em;
+  vertical-align: middle;
+}
+.hj-chip-pend { border-color: var(--yellow); color: var(--ink); }
+.hj-chip-rep { border-color: var(--red); color: var(--red); }
+.hj-chip-falta { border-color: var(--orange); color: var(--orange); }
+.hj-icono {
+  border: 0; background: transparent; color: var(--ink-soft);
+  padding: 0 4px; font-size: 12px; vertical-align: middle;
+}
+.hj-icono:hover { color: var(--red); }
+.hj-borrar { opacity: 0.45; }
+.hj-tabla tr:hover .hj-borrar, .hj-fila-activa .hj-borrar { opacity: 1; }
+
+/* Mensaje debajo del renglón que necesita atención */
+.hj-tabla .hj-mensaje td { height: auto; padding: 4px 0; white-space: normal; overflow: visible; cursor: default; background: rgba(255, 184, 0, 0.1); }
+.hj-tabla .hj-mensaje-error td { background: rgba(230, 57, 70, 0.1); }
+.hj-mensaje-caja {
+  position: sticky; left: 46px;
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  max-width: calc(100vw - 90px);
+  max-width: calc(100cqw - 60px);
+  padding: 0 6px; font-size: 12px;
+}
+
+/* ---------- Lista de autocompletar ---------- */
+.hj-lista {
+  position: fixed; z-index: 1000;
+  max-width: 320px; max-height: 220px; overflow-y: auto;
+  background: var(--surface); color: var(--ink);
+  border: 2px solid var(--line-strong); border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+.hj-op { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 6px 10px; font-size: 13px; cursor: pointer; }
+.hj-op small { color: var(--ink-soft); font-size: 10px; }
+.hj-op:hover, .hj-op-activa { background: var(--primary-soft); }
+
+/* ---------- Barra de estado y pestañas (cajas) ---------- */
+.hj-estado {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2px 12px;
+  min-height: 28px; padding: 3px 10px;
+  border-top: 1px solid var(--line); background: var(--surface-2);
+  font-size: 11px; color: var(--ink-soft);
+}
+.hj-aviso { color: var(--ink); font-weight: 700; font-size: 12px; }
+
+.hj-pestanas { display: flex; overflow-x: auto; border-top: 2px solid var(--line); background: var(--bg-soft); }
+.hj-pestana {
+  flex: none; padding: 8px 14px; white-space: nowrap;
+  border: 0; border-right: 1px solid var(--line);
+  background: transparent; color: var(--ink-soft); font-size: 12px; font-weight: 600;
+}
+.hj-pestana.hj-actual { background: var(--surface); color: var(--ink); font-weight: 800; box-shadow: inset 0 -3px 0 var(--green); }
+.hj-pestana em {
+  display: inline-block; min-width: 16px; margin-left: 6px; padding: 0 4px;
+  border-radius: 8px; background: var(--yellow); color: #1A1410;
+  font-style: normal; font-size: 10px; font-weight: 800;
+}
+
+/* ---------- Laptop: la hoja entera tiene que caber ---------- */
+@media (min-width: 881px) {
+  .view.hj-view { padding-bottom: 16px; }
+
+  @container (max-width: 1099px) {
+    .hj-tabla { min-width: 920px; font-size: 12px; }
+    .hj-tabla th, .hj-tabla td { padding: 0 4px; }
+    .hj-tabla thead th { font-size: 10px; letter-spacing: 0; }
+    .hj-tabla .hj-calc { font-size: 10px; }
+    .hj-campo input { padding: 0 4px; }
+    .hj-tabla td.hj-marcas { padding: 0 2px; }
+    .hj-chip { margin-right: 2px; padding: 1px 3px; letter-spacing: 0; }
+    .hj-icono { padding: 0 2px; }
+    .hj-col-num { width: 34px; }
+    .hj-col-mes { width: 74px; }
+    .hj-col-semana { width: 64px; }
+    .hj-col-fecha { width: 76px; }
+    .hj-col-tipo { width: 108px; }
+    .hj-col-area { width: 76px; }
+    .hj-col-responsable { width: 100px; }
+    .hj-col-ingreso, .hj-col-egreso { width: 96px; }
+    .hj-col-marcas { width: 100px; }
+  }
+
+  /* Ventanas aún más angostas: INGRESOS y EGRESOS se quedan fijos a la derecha */
+  @container (max-width: 919px) {
+    .hj-tabla td.hj-monto, .hj-tabla thead th[data-col="ingreso"], .hj-tabla thead th[data-col="egreso"] { position: sticky; right: 0; }
+    .hj-tabla td.hj-ingreso, .hj-tabla thead th[data-col="ingreso"] { right: 96px; border-left: 2px solid var(--line-strong); }
+    .hj-tabla thead th[data-col="ingreso"], .hj-tabla thead th[data-col="egreso"] { z-index: 4; }
+    /* Fondos opacos: debajo pasan las demás columnas */
+    .hj-tabla td.hj-monto { z-index: 1; background: var(--surface); }
+    .hj-tabla tr.hj-solo td.hj-monto { background: var(--bg-soft); }
+    .hj-tabla tr.hj-pendiente td.hj-monto, .hj-tabla tr.hj-cambiada td.hj-monto {
+      background: linear-gradient(rgba(255, 184, 0, 0.16), rgba(255, 184, 0, 0.16)), var(--surface);
+    }
+    .hj-tabla tr td.hj-monto.hj-celda-error { background: linear-gradient(rgba(230, 57, 70, 0.18), rgba(230, 57, 70, 0.18)), var(--surface); }
+    .hj-campo input { scroll-margin-right: 200px; }
+    .hj-tabla td.hj-monto input { scroll-margin-left: 0; scroll-margin-right: 0; }
+  }
+}
+
+/* ---------- Celular: la hoja se desplaza de lado ---------- */
+@media (max-width: 880px) {
+  .hj-resumen > div { padding: 6px 8px; }
+  .hj-resumen span { font-size: 8px; letter-spacing: 0.02em; }
+  .hj-resumen strong { font-size: 14px; }
+  .hj-scroll { max-height: 62vh; min-height: 260px; }
+  .hj-campo input, .hj-fx input { font-size: 16px; } /* evita que iOS haga zoom */
+  .hj-pista { font-size: 12px; }
+}

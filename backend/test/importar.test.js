@@ -96,6 +96,25 @@ test('lo que no se puede leer se dice; los traspasos del botón no se reimportan
   assert.match(sinColumnas.warnings[0], /faltan las columnas.*fecha.*tipo.*categoria.*monto/i);
 });
 
+test('ÁREA y RESPONSABLE son opcionales, se recortan a 80 y la plantilla los trae', () => {
+  const r = P.parseImportFile(libro([
+    ['fecha', 'tipo', 'categoria', 'monto', 'Área', 'RESPONSABLE'],
+    ['1/08/2026', 'GASTO', 'GAS', 10, '  Rutas ', 'x'.repeat(100)],
+    ['1/08/2026', 'GASTO', 'GAS', 11, '', ''],
+  ]), 'x.xlsx');
+  assert.deepStrictEqual(r.movs.map(m => [m.area, m.responsable]), [['Rutas', 'x'.repeat(80)], ['', '']]);
+  const sin = P.parseImportFile(libro([['fecha', 'tipo', 'categoria', 'monto'], ['1/08/2026', 'GASTO', 'GAS', 10]]), 'x.xlsx');
+  assert.deepStrictEqual(sin.movs.map(m => [m.area, m.responsable]), [['', '']]);
+
+  // La plantilla se arma en el navegador: sus filas tal cual deben entrar al importador
+  const vista = fs.readFileSync(path.join(BACKEND, '..', 'import-export-view.jsx'), 'utf8');
+  const filas = JSON.parse(vista.match(/aoa_to_sheet\((\[[\s\S]*?\])\);/)[1].replace(/'/g, '"'));
+  const plantilla = P.parseImportFile(libro(filas), 'plantilla.xlsx');
+  assert.deepStrictEqual(plantilla.warnings, []);
+  assert.ok(filas[0].includes('area') && filas[0].includes('responsable'), filas[0].join());
+  assert.ok(plantilla.movs[0].area && plantilla.movs[0].responsable);
+});
+
 // ---------- servidor real ----------
 // Las tablas de ventas no las crea el repo (solo existen en producción) e Inteligencia las
 // consulta: se toman las mismas definiciones que usa ventas.test.js

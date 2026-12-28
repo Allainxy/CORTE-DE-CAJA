@@ -18,7 +18,10 @@ function App() {
   const [cats, setCats] = useState([]);
   const [groups, setGroups] = useState([]);
   const [cajas, setCajas] = useState([]);
-  const [misCajas, setMisCajas] = useState([]); // ids de cajas que el user puede usar (vacío = todas)
+  // Cajas asignadas, con su dueño ({ id, ids }). Se guardan para que sin red (o antes de la primera
+  // sincronización) la captura siga limitada a las suyas
+  const [cajasDe, setCajasDe] = useState(() => { try { return JSON.parse(localStorage.getItem('kbot_mis_cajas') || 'null'); } catch (_) { return null; } });
+  const guardarMisCajas = (ids) => { const v = { id: KBotAPI.user()?.id, ids }; setCajasDe(v); try { localStorage.setItem('kbot_mis_cajas', JSON.stringify(v)); } catch (_) {} };
   const [budgets, setBudgets] = useState({});
   // Clasificación del Reporte Financiero: dice qué categorías son traspasos (llega con la sincronización)
   const [clasif, setClasif] = useState(() => { try { return JSON.parse(localStorage.getItem('kbot_finrep_clasif') || 'null'); } catch (_) { return null; } });
@@ -35,6 +38,8 @@ function App() {
   const [tweaks, setTweaks] = useTweaks(TWEAKS_DEFAULTS);
   const [installEvt, setInstallEvt] = useState(null);
   const [user, setUser] = useState(() => KBotAPI.user());
+  // ids de cajas que el user puede usar (vacío = todas)
+  const misCajas = useMemo(() => (cajasDe && cajasDe.id === user?.id ? cajasDe.ids : []), [cajasDe, user?.id]);
   const [needsLogin, setNeedsLogin] = useState(() => KBotAPI.enabled() && !KBotAPI.token());
   const [syncing, setSyncing] = useState(false);
 
@@ -63,6 +68,20 @@ function App() {
     };
     window.addEventListener('kbot-db-restored', onRestored);
     return () => window.removeEventListener('kbot-db-restored', onRestored);
+  }, []);
+
+  // api.js quitó de IndexedDB altas que el servidor rechazó: quitarlas también de la pantalla
+  useEffect(() => {
+    const onFantasmas = (e) => {
+      const de = (store) => new Set(e.detail.filter(q => q.store === store).map(q => q.id));
+      const movIds = de('movs'), catIds = de('cats'), grupoIds = de('groups'), presIds = de('budgets');
+      setMovs(prev => prev.filter(x => !movIds.has(x.id)));
+      setCats(prev => prev.filter(x => !catIds.has(x.id)));
+      setGroups(prev => prev.filter(x => !grupoIds.has(x.id)));
+      setBudgets(prev => Object.fromEntries(Object.entries(prev).filter(([id]) => !presIds.has(id))));
+    };
+    window.addEventListener('kbot-fantasmas', onFantasmas);
+    return () => window.removeEventListener('kbot-fantasmas', onFantasmas);
   }, []);
 
   // Load on boot
@@ -122,7 +141,12 @@ function App() {
         if (r.budgets?.length) {
           await KBotDB.bulkPut('budgets', r.budgets);
         }
-        if (Array.isArray(r.misCajas)) setMisCajas(r.misCajas);
+        if (Array.isArray(r.misCajas)) guardarMisCajas(r.misCajas);
+        // El rol lo manda el servidor: si el admin lo cambió, la pantalla se ajusta sin volver a entrar
+        if (r.miRol) {
+          KBotAPI.setRol(r.miRol);
+          setUser(prev => (prev && prev.rol !== r.miRol ? { ...prev, rol: r.miRol } : prev));
+        }
         if (r.finrep_classification !== undefined) guardarClasif(r.finrep_classification);
         setMovs(await KBotDB.getAll('movs'));
         setCats(await KBotDB.getAll('cats'));
@@ -209,6 +233,9 @@ function App() {
   const refreshAll = () => (window.kbotFullResync ? window.kbotFullResync() : Promise.resolve(false));
 
   const handleLogout = () => {
+    // La cola solo se envía con la sesión de quien capturó: avisar antes de irse
+    const pendientes = KBotAPI.queueGet().filter(op => !op.uid || op.uid === user?.id).length;
+    if (pendientes && !confirm(`Hay ${pendientes} cambio(s) sin enviar al servidor. Se quedan en este equipo y se enviarán cuando vuelvas a entrar aquí.\n\n¿Cerrar sesión?`)) return;
     KBotAPI.logout();
     setUser(null);
     setNeedsLogin(true);
@@ -232,16 +259,29 @@ function App() {
 
   const saveMov = async (mov) => {
     if (user && !mov.usuario) mov.usuario = user.nombre;
+    // user_id igual que en el servidor (se fija al dar de alta y no cambia al editar): así el
+    // capturista puede corregir lo suyo sin esperar a la sincronización
+    const previo = movs.find(x => x.id === mov.id);
+    const dueno = previo ? previo.user_id : user?.id;
+    if (dueno) mov.user_id = dueno;
     // Sello lógico del momento de edición (normalizado al reloj del server) para last-write-wins.
     mov.updated_at = (KBotAPI.logicalNow ? KBotAPI.logicalNow() : Date.now());
-    await KBotDB.put('movs', mov);
+    // ÁREA y RESPONSABLE (Hoja de caja): el modal no los manda y la copia local conserva los suyos
+    const local = previo ? { area: previo.area, responsable: previo.responsable, ...mov } : mov;
+    await KBotDB.put('movs', local);
     setMovs(prev => {
       const idx = prev.findIndex(x => x.id === mov.id);
-      if (idx >= 0) { const n = [...prev]; n[idx] = mov; return n; }
-      return [mov, ...prev];
+      if (idx >= 0) { const n = [...prev]; n[idx] = local; return n; }
+      return [local, ...prev];
     });
     setEditing(null);
-    if (KBotAPI.enabled() && KBotAPI.token()) KBotAPI.syncMov(mov);
+    if (KBotAPI.enabled() && KBotAPI.token()) {
+      // Al servidor solo van si cambiaron: la copia de este equipo puede ser vieja y borraría lo
+      // que llenó otra persona
+      const envio = { ...mov };
+      if (previo) for (const k of ['area', 'responsable']) if ((envio[k] || '') === (previo[k] || '')) delete envio[k];
+      KBotAPI.syncMov(envio);
+    }
   };
 
   const deleteMov = async (id) => {
@@ -294,6 +334,7 @@ function App() {
   };
 
   const addCategory = async (c) => {
+    if (!puedeHacer(user, 'categoria-nueva')) { alert('Tu rol no permite crear categorías'); return; }
     await KBotDB.put('cats', c);
     setCats(prev => [...prev, c]);
     if (KBotAPI.enabled() && KBotAPI.token()) KBotAPI.syncCat(c);
@@ -386,6 +427,7 @@ function App() {
   };
 
   const setBudget = async (id, monto) => {
+    if (!puedeHacer(user, 'presupuestos')) { alert('Solo admin o gerente pueden cambiar presupuestos'); return; }
     await KBotDB.put('budgets', { id, monto });
     setBudgets(prev => ({ ...prev, [id]: monto }));
     if (KBotAPI.enabled() && KBotAPI.token()) KBotAPI.syncBudget(id, monto);
@@ -530,12 +572,16 @@ function App() {
     <div className="app-shell">
       <Sidebar active={active} setActive={handleSetActive} onAddClick={() => openCapture('INGRESO')} user={user} onLogout={handleLogout} />
       <main className="main-area">
-        <TopBar installEvt={installEvt} onInstall={promptInstall} movsCount={filteredMovs.length} user={user} onLogout={handleLogout} syncing={syncing}
-          cajas={cajas} filterCaja={filterCaja} setFilterCaja={setFilterCaja} />
+        {/* La hoja tiene sus propias pestañas de caja: ahí no se muestra el filtro de arriba */}
+        <TopBar installEvt={installEvt} onInstall={promptInstall} movsCount={(active === 'hoja' ? movs : filteredMovs).length} user={user} onLogout={handleLogout} syncing={syncing}
+          cajas={cajas} filterCaja={filterCaja} setFilterCaja={active === 'hoja' ? null : setFilterCaja} />
         <RestoreNotice user={user} />
-        {active === 'dashboard' && <DashboardView movs={filteredMovs} esTraspaso={esTraspaso} cats={cats} cajas={cajas} saldoCaja={saldoCaja} setFilterCaja={setFilterCaja} setActive={setActive} openCapture={openCapture} />}
+        <RechazadosNotice cats={cats} />
+        {active === 'dashboard' && <DashboardView movs={filteredMovs} esTraspaso={esTraspaso} cats={cats} cajas={cajas} saldoCaja={saldoCaja} setFilterCaja={setFilterCaja} setActive={setActive} openCapture={openCapture} user={user} />}
         {active === 'movs' && <MovsListView movs={filteredMovs} esTraspaso={esTraspaso} cats={cats} cajas={cajas} onEdit={editMov} onDelete={deleteMov} user={user} />}
         {active === 'diario' && <DailyView movs={filteredMovs} esTraspaso={esTraspaso} cats={cats} cajas={cajas} />}
+        {active === 'hoja' && <HojaCajaView movs={movs} cats={cats} groups={groups} cajas={cajas} user={user} misCajas={misCajas}
+          saldoCaja={saldoCaja} esTraspaso={esTraspaso} onSave={saveMov} onDelete={deleteMov} />}
         {active === 'cajas' && <CajasView cajas={cajas} movs={movs} user={user} saldoCaja={saldoCaja}
           addCaja={addCaja} updateCaja={updateCaja} archivarCaja={archivarCaja} deleteCaja={deleteCaja}
           onTransferClick={() => setTransferOpen(true)} setFilterCaja={setFilterCaja} setActive={setActive} openCapture={openCapture} />}
@@ -716,6 +762,7 @@ function RestoreNotice({ user }) {
 function ReviewQueueModal({ items, user, onClose }) {
   const [busy, setBusy] = useState(false);
   const canDiscard = user?.rol === 'admin' || user?.rol === 'gerente';
+  const canResend = puedeHacer(user, 'movimientos'); // solo lectura no reenvía nada
   const resend = async (qids) => {
     setBusy(true);
     try {
@@ -739,7 +786,8 @@ function ReviewQueueModal({ items, user, onClose }) {
         <div style={{ padding: 16, maxHeight: '60vh', overflow: 'auto' }}>
           <p style={{ marginTop: 0, fontSize: 13 }}>
             Estos cambios se hicieron en este dispositivo <strong>antes de que la base de datos se restaurara</strong> y no se enviaron.
-            Revisa cada uno: <strong>Reenviar</strong> lo aplica sobre los datos actuales{canDiscard ? '; Descartar lo borra' : ''}.
+            {canResend ? <React.Fragment>Revisa cada uno: <strong>Reenviar</strong> lo aplica sobre los datos actuales{canDiscard ? '; Descartar lo borra' : ''}.</React.Fragment>
+              : 'Tu rol es de solo lectura: pide a quien captura, al gerente o al admin que los revise.'}
           </p>
           {items.length === 0 && <p>No hay cambios pendientes.</p>}
           {items.map(op => (
@@ -748,7 +796,7 @@ function ReviewQueueModal({ items, user, onClose }) {
                 <div>{describeQueuedOp(op)}</div>
                 <div className="mono" style={{ fontSize: 11, opacity: 0.7 }}>capturado {new Date(op.ts || op.review_at).toLocaleString('es-MX')}</div>
               </div>
-              <button className="btn-primary tiny" disabled={busy} onClick={() => resend([op.qid])}>Reenviar</button>
+              {canResend && <button className="btn-primary tiny" disabled={busy} onClick={() => resend([op.qid])}>Reenviar</button>}
               {canDiscard && <button className="btn-ghost" disabled={busy} onClick={() => discard([op.qid])} style={{ padding: '6px 10px' }}>Descartar</button>}
             </div>
           ))}
@@ -756,9 +804,87 @@ function ReviewQueueModal({ items, user, onClose }) {
         {items.length > 1 && (
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, padding: 16, borderTop: '1px solid var(--line)' }}>
             {canDiscard && <button className="btn-ghost" disabled={busy} onClick={() => discard(all)}>Descartar todo</button>}
-            <button className="btn-primary" disabled={busy} onClick={() => resend(all)}>{busy ? 'Enviando…' : 'Reenviar todo'}</button>
+            {canResend && <button className="btn-primary" disabled={busy} onClick={() => resend(all)}>{busy ? 'Enviando…' : 'Reenviar todo'}</button>}
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+// Cambios que el servidor rechazó al sincronizar: NO quedaron guardados. El aviso sigue hasta
+// que alguien lo da por visto.
+// Qué se quiso guardar, un renglón por registro (una importación trae varios)
+function lineasRechazadas(op, cats) {
+  const b = op.body || {};
+  const mov = (x, que) => ({ que: [que, x.tipo, x.categoria].filter(Boolean).join(' · '), fecha: x.fecha, concepto: x.concepto,
+    area: x.area, responsable: x.responsable, monto: x.monto });
+  if (op.method === 'POST' && op.path === '/api/movs') return [mov(b, 'Movimiento')];
+  if (op.path === '/api/movs/bulk') return (b.items || []).map(x => mov(x, 'Movimiento importado'));
+  if (op.path === '/api/budgets') {
+    const cat = cats.find(c => c.id === b.id);
+    return [{ que: 'Presupuesto' + (cat ? ' · ' + cat.nombre : ''), monto: b.monto }];
+  }
+  if (op.path === '/api/groups/reorder') return [{ que: 'Orden de los grupos' }];
+  const objeto = op.path.startsWith('/api/cats') ? 'categoría' : op.path.startsWith('/api/groups') ? 'grupo'
+    : op.path.startsWith('/api/movs') ? 'movimiento' : 'registro';
+  const accion = op.method === 'DELETE' ? 'Borrar ' : op.method === 'PUT' ? 'Cambio a ' : 'Alta de ';
+  return [{ que: accion + objeto + ' · ' + (b.nombre || op.path.split('/').pop()) }];
+}
+
+function RechazadosNotice({ cats }) {
+  const [lista, setLista] = useState(() => KBotAPI.failedGet());
+  useEffect(() => {
+    const refresh = () => setLista(KBotAPI.failedGet());
+    window.addEventListener('kbot-failed-changed', refresh);
+    window.addEventListener('storage', refresh); // otra pestaña
+    refresh();
+    return () => { window.removeEventListener('kbot-failed-changed', refresh); window.removeEventListener('storage', refresh); };
+  }, []);
+  if (lista.length === 0) return null;
+  // Dado por visto, ninguna pantalla vuelve a mostrar sus datos: confirmar
+  const darPorVisto = (items) => {
+    if (confirm(`¿Quitar ${items.length === 1 ? 'este aviso' : 'los ' + items.length + ' avisos'}? Ya no podrás ver esos datos: anótalos antes si todavía hacen falta.`)) {
+      KBotAPI.failedAck(items.map(f => f.fid));
+    }
+  };
+  return (
+    <div role="alert" style={{ flexShrink: 0, margin: '10px 14px 0', padding: '10px 14px', background: '#FEE2E2', color: '#7F1D1D',
+      border: '2px solid #DC2626', borderRadius: 'var(--radius-sm)', fontSize: 13 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <strong style={{ flex: '1 1 240px' }}>
+          ⚠️ {lista.length === 1 ? '1 cambio NO se guardó en el servidor' : `${lista.length} cambios NO se guardaron en el servidor`}
+        </strong>
+        {lista.length > 1 && <button className="btn-ghost tiny" onClick={() => darPorVisto(lista)}>Ya vi todos</button>}
+      </div>
+      <div style={{ maxHeight: '38vh', overflowY: 'auto', marginTop: 6 }}>
+        {lista.map(f => (
+          <div key={f.fid} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '8px 0', borderTop: '1px solid #FCA5A5' }}>
+            <div style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+              {lineasRechazadas(f.op, cats).map((l, i) => (
+                <div key={i} style={{ marginBottom: 2 }}>
+                  <strong>{l.que}</strong>
+                  {l.fecha && <span> · Fecha: {fmtDate(l.fecha)}</span>}
+                  {l.concepto && <span> · Concepto: {l.concepto}</span>}
+                  {l.area && <span> · Área: {l.area}</span>}
+                  {l.responsable && <span> · Responsable: {l.responsable}</span>}
+                  {l.monto != null && <span className="mono"> · Monto: {fmtMXN(l.monto)}</span>}
+                </div>
+              ))}
+              <div>Motivo: {f.error}</div>
+              {f.previo && <div><strong>Es de antes de esta actualización:</strong> revisa en Movimientos si ya se volvió a capturar antes de capturarlo.</div>}
+              {f.fantasma === 'quitado' && <div>Se quitó de este dispositivo. Si sí debe quedar, pide que lo capture alguien con permiso.</div>}
+              {f.fantasma === 'pendiente' && <div>Se quitará de este dispositivo en cuanto se confirme con el servidor.</div>}
+              <div className="mono" style={{ fontSize: 11, opacity: 0.75 }}>
+                intentado {new Date(f.op.ts || f.ts).toLocaleString('es-MX')}{f.op.body?.usuario ? ' · ' + f.op.body.usuario : ''}
+              </div>
+            </div>
+            <button className="btn-primary tiny" onClick={() => darPorVisto([f])}>Ya lo vi</button>
+          </div>
+        ))}
+      </div>
+      <div style={{ fontSize: 11, marginTop: 4 }}>
+        Si alguno todavía se ve en pantalla, es solo en este dispositivo; ↻ ACTUALIZAR trae los datos del servidor.
       </div>
     </div>
   );
