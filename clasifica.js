@@ -18,16 +18,25 @@
     return 'gasto';
   }
 
+  // La categoría de un movimiento: la del mismo nombre y tipo. Sin tipo, o si no hay de ese tipo,
+  // la de gasto antes que la de ingreso (en cualquier orden)
+  function buscadorDeCat(cats) {
+    const porNombre = {}, porTipo = {};
+    (cats || []).forEach(c => {
+      porTipo[c.tipo + '|' + c.nombre] = c;
+      if (!porNombre[c.nombre] || c.tipo === 'GASTO') porNombre[c.nombre] = c;
+    });
+    return (nombre, tipo) => porTipo[tipo + '|' + nombre] || porNombre[nombre];
+  }
+
   // Devuelve seccion(nombreDeCategoria) con la clasificación guardada y la regla por defecto
   function seccionador(cats, groups, guardada) {
-    // Si un nombre existe como ingreso y como gasto, se toma el de gasto (en cualquier orden)
-    const catMap = {};
-    (cats || []).forEach(c => { if (!catMap[c.nombre] || c.tipo === 'GASTO') catMap[c.nombre] = c; });
+    const catDe = buscadorDeCat(cats);
     const groupMap = {}; (groups || []).forEach(g => { groupMap[g.id] = g; });
     const vistas = new Map();
     return (nombre) => {
       if (!vistas.has(nombre)) {
-        const cat = catMap[nombre];
+        const cat = catDe(nombre);
         vistas.set(nombre, nombre === TRANSFERENCIA ? 'transfer'
           : (guardada && guardada[nombre]) || porDefecto(nombre, cat, cat && groupMap[cat.group_id]));
       }
@@ -35,15 +44,22 @@
     };
   }
 
+  // Entre ingreso y gasto manda el tipo, como en las demás pantallas; la clasificación por
+  // categoría solo decide costo o gasto, y qué es traspaso
+  function segunTipo(sec, esGasto) {
+    if (sec === 'transfer') return sec;
+    if (!esGasto) return 'ingreso';
+    return sec === 'costo' ? 'costo' : 'gasto';
+  }
+
   // Sección de un movimiento en el Reporte Financiero ('seccion' viene de seccionador). Sin
-  // categoría no hay nada que clasificar y manda su tipo: un ingreso sin TIPO no es un gasto.
+  // categoría no hay nada que clasificar como costo: un ingreso sin TIPO no es un gasto.
   function seccionDeMov(m, seccion) {
     if (m.afecta_saldo === 0 || m.afecta_saldo === false) return 'noafecta';
     if (m.transfer_id) return 'transfer';
     const sec = seccion(m.categoria || 'SIN CATEGORÍA');
     const sinCategoria = !m.categoria || m.categoria === 'SIN CATEGORÍA';
-    if (!sinCategoria || sec === 'transfer') return sec;
-    return m.tipo === 'INGRESO' ? 'ingreso' : 'gasto';
+    return segunTipo(sinCategoria && sec === 'costo' ? 'gasto' : sec, m.tipo !== 'INGRESO');
   }
 
   // Devuelve esTraspaso(mov): botón Transferir, o categoría en la sección de traspasos
@@ -64,7 +80,7 @@
     return { ingreso: ingreso / 100, gasto: gasto / 100, neto: (ingreso - gasto) / 100, traspasoEntra: entra / 100, traspasoSale: sale / 100 };
   }
 
-  const api = { CLAVE, TRANSFERENCIA, porDefecto, seccionador, seccionDeMov, detector, totales };
+  const api = { CLAVE, TRANSFERENCIA, porDefecto, buscadorDeCat, seccionador, segunTipo, seccionDeMov, detector, totales };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.KBotClasif = api;
 })(typeof window !== 'undefined' ? window : this);

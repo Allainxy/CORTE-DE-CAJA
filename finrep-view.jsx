@@ -151,12 +151,12 @@ const FinrepView = ({ movs = [], cats = [], groups = [], cajas = [], user, clasi
 
   const canEditCfg = user && (user.rol === 'admin' || user.rol === 'gerente');
 
-  const catMap = useMemo(() => { const m = {}; cats.forEach(c => { m[c.nombre] = c; }); return m; }, [cats]);
+  const catDe = useMemo(() => KBotClasif.buscadorDeCat(cats), [cats]);
   const groupMap = useMemo(() => { const m = {}; groups.forEach(g => { m[g.id] = g; }); return m; }, [groups]);
 
-  // grupo (objeto) de una categoría por nombre
-  const groupOfCat = (catNombre) => {
-    const c = catMap[catNombre];
+  // grupo (objeto) de la categoría con ese nombre y el tipo del movimiento (sin tipo, la de gasto)
+  const groupOfCat = (catNombre, tipo) => {
+    const c = catDe(catNombre, tipo);
     if (c && c.group_id && groupMap[c.group_id]) return groupMap[c.group_id];
     return null;
   };
@@ -216,7 +216,7 @@ const FinrepView = ({ movs = [], cats = [], groups = [], cajas = [], user, clasi
     rows.forEach(m => {
       const cat = m.categoria || 'SIN CATEGORÍA';
       const sec = KBotClasif.seccionDeMov(m, sectionOf);
-      const g = groupOfCat(cat);
+      const g = groupOfCat(cat, m.tipo);
       const gKey = g ? g.id : SIN_GRUPO;
       const monto = Number(m.monto) || 0;
       const col = cols.find(c => c.test(m));
@@ -224,7 +224,7 @@ const FinrepView = ({ movs = [], cats = [], groups = [], cajas = [], user, clasi
       acc[sec] = acc[sec] || {};
       acc[sec][gKey] = acc[sec][gKey] || { group: g, key: gKey, cats: {}, total: 0, byCol: {} };
       const grp = acc[sec][gKey];
-      grp.cats[cat] = grp.cats[cat] || { cat, byCol: {}, total: 0, count: 0 };
+      grp.cats[cat] = grp.cats[cat] || { cat, info: catDe(cat, m.tipo), byCol: {}, total: 0, count: 0 };
       if (col) {
         grp.cats[cat].byCol[col.key] = (grp.cats[cat].byCol[col.key] || 0) + monto;
         grp.byCol[col.key] = (grp.byCol[col.key] || 0) + monto;
@@ -261,7 +261,7 @@ const FinrepView = ({ movs = [], cats = [], groups = [], cajas = [], user, clasi
     };
 
     return { cols, sectionGroups, sectionTotalByCol, sectionGrand };
-  }, [movs, classif, periodo, anio, mes, semana, desde, hasta, catMap, groupMap]);
+  }, [movs, classif, periodo, anio, mes, semana, desde, hasta, catDe, groupMap]);
 
   // ---- Panel config: categorías agrupadas por grupo dentro de cada sección ----
   const allCatNames = useMemo(() => {
@@ -272,19 +272,31 @@ const FinrepView = ({ movs = [], cats = [], groups = [], cajas = [], user, clasi
     return [...set].sort();
   }, [cats, movs]);
 
+  // Nombres que se usan en gastos: solo esos pueden estar en costo o en gastos
+  const conGasto = useMemo(() => {
+    const set = new Set();
+    cats.forEach(c => { if (!c.deleted && c.tipo !== 'INGRESO') set.add(c.nombre); });
+    movs.forEach(m => { if (m.categoria && m.tipo !== 'INGRESO') set.add(m.categoria); });
+    return set;
+  }, [cats, movs]);
+
   const cfgBuckets = useMemo(() => {
     const b = { ingreso: {}, costo: {}, gasto: {}, transfer: {} };
     allCatNames.forEach(n => {
-      const sec = sectionOf(n);
+      const sec = KBotClasif.segunTipo(sectionOf(n), conGasto.has(n));
       const g = groupOfCat(n);
       const gName = g?.nombre || 'Sin grupo';
       (b[sec] || b.gasto)[gName] = (b[sec] || b.gasto)[gName] || [];
       (b[sec] || b.gasto)[gName].push(n);
     });
     return b;
-  }, [allCatNames, classif, groupMap]);
+  }, [allCatNames, conGasto, classif, catDe, groupMap]);
 
-  const moveCat = (catNombre, toSec) => setClassif(prev => ({ ...(prev || {}), [catNombre]: toSec }));
+  // Soltar un ingreso en costo/gastos (o un gasto en ingresos) no cambiaría el reporte: no se guarda
+  const moveCat = (catNombre, toSec) => {
+    if (KBotClasif.segunTipo(toSec, conGasto.has(catNombre)) !== toSec) return;
+    setClassif(prev => ({ ...(prev || {}), [catNombre]: toSec }));
+  };
   const toggleGroup = (sec, key) => setCollapsed(prev => ({ ...prev, [sec + ':' + key]: !prev[sec + ':' + key] }));
 
   const saveCfg = async () => {
@@ -369,7 +381,7 @@ const FinrepView = ({ movs = [], cats = [], groups = [], cajas = [], user, clasi
                 <td className={'fr-num fr-total-col ' + ((g.total * sign) >= 0 ? 'fr-pos' : 'fr-neg')}>{(g.total * sign) >= 0 ? '' : '−'}{fmt(g.total)}</td>
               </tr>
               {!isCollapsed && g.catList.map(r => {
-                const c = catMap[r.cat];
+                const c = r.info;
                 return (
                   <tr key={r.cat} className="fr-cat">
                     <td><span className="fr-dot" style={{ background: c?.color || '#888' }}>{c?.icon || '•'}</span>{r.cat} <span style={{ opacity: 0.4, fontFamily: 'var(--f-mono)', fontSize: 10 }}>×{r.count}</span></td>
@@ -457,7 +469,7 @@ const FinrepView = ({ movs = [], cats = [], groups = [], cajas = [], user, clasi
           <div className="fr-cfg-bar">
             <div>
               <strong>Clasificación de categorías</strong>
-              <div className="fr-hint">{canEditCfg ? 'Arrastra cada categoría a su sección del flujo. Dentro del reporte se agrupan por tu grupo del sistema. Se guarda para todos.' : 'Solo lectura — pide a un administrador o gerente que ajuste la clasificación.'}</div>
+              <div className="fr-hint">{canEditCfg ? 'Arrastra cada categoría a su sección del flujo. Los ingresos siempre suman en INGRESOS; en un gasto eliges costo de venta o gasto. Dentro del reporte se agrupan por tu grupo del sistema. Se guarda para todos.' : 'Solo lectura — pide a un administrador o gerente que ajuste la clasificación.'}</div>
             </div>
             {canEditCfg && <button className="btn-primary" onClick={saveCfg} disabled={savingCfg}>{savingCfg ? 'GUARDANDO…' : '💾 GUARDAR'}</button>}
           </div>
@@ -477,7 +489,7 @@ const FinrepView = ({ movs = [], cats = [], groups = [], cajas = [], user, clasi
                     <div key={gName}>
                       <div className="fr-cfg-grp">▸ {gName}</div>
                       {byGroup[gName].map(cat => {
-                        const c = catMap[cat];
+                        const c = catDe(cat);
                         return (
                           <div key={cat} className="fr-chip" draggable={canEditCfg} onDragStart={e => e.dataTransfer.setData('text/plain', cat)}>
                             <span className="fr-chip-dot" style={{ background: c?.color || '#888' }}>{c?.icon || '•'}</span>

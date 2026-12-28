@@ -1,6 +1,6 @@
 // K-BOTANAS Service Worker — offline-first
 // v2: no cachea /api, network-first para HTML, cache-first para assets estáticos
-const CACHE = 'kbot-2026-12-27a';
+const CACHE = 'kbot-2026-12-27b';
 const ASSETS = ['./', './index.html', './manifest.json', './logo.png', './styles.css', './permisos.js',
   './hoja.css', './hoja.js', './hoja-view.jsx'];
 

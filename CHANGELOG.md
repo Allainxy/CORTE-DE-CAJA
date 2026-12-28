@@ -11,6 +11,15 @@ El proyecto sigue [versionado semántico](https://semver.org/lang/es/) — `MAYO
 
 ---
 
+## [1.20.1] — 2026-12-27
+
+### 🐛 Fixed
+
+- El Reporte Financiero cuenta cada movimiento según su tipo: un ingreso ya no se resta aunque su categoría exista también como gasto o tenga nombre de costo. En «Configurar», los ingresos van siempre en INGRESOS y en los gastos se elige costo de venta o gasto.
+- Versión de recursos `2026-12-27b`.
+
+---
+
 ## [1.20.0] — 2026-12-27
 
 ### ✨ Added

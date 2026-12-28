@@ -77,8 +77,57 @@ test('Reporte Financiero: sin categoría manda el tipo; un ingreso sin TIPO no s
   // Si alguien puso SIN CATEGORÍA en traspasos, es traspaso igual que en las demás pantallas
   const conTraspaso = C.seccionador(cats, groups, { 'SIN CATEGORÍA': 'transfer' });
   assert.strictEqual(C.seccionDeMov(mov('', 'INGRESO'), conTraspaso), 'transfer');
-  // Con categoría manda la categoría, como antes
+  // Con categoría, ella decide si es costo o traspaso
   assert.strictEqual(C.seccionDeMov(mov('MERCANCIA', 'GASTO'), sec), 'costo');
   assert.strictEqual(C.seccionDeMov(mov('VENTAS RUTAS', 'INGRESO'), sec), 'ingreso');
   assert.strictEqual(C.seccionDeMov(mov('DEPOSITO EFECTIVO', 'INGRESO'), sec), 'transfer');
+});
+
+// El mismo nombre como gasto y como ingreso, cada uno en su grupo
+const gruposDobles = [{ id: 'g-may', nombre: 'GASTOS DE MAYOREO' }, { id: 'g-oi', nombre: 'OTROS INGRESOS' }];
+const dobleViaticos = [{ nombre: 'VIATICOS MAYOREO', tipo: 'GASTO', group_id: 'g-may' }, { nombre: 'VIATICOS MAYOREO', tipo: 'INGRESO', group_id: 'g-oi' }];
+
+test('Reporte Financiero: un ingreso con nombre también de gasto suma en INGRESOS y en su grupo', () => {
+  for (const orden of [dobleViaticos, dobleViaticos.slice().reverse()]) {
+    const sec = C.seccionador(orden, gruposDobles, null);
+    assert.strictEqual(C.seccionDeMov(mov('VIATICOS MAYOREO', 'INGRESO'), sec), 'ingreso');
+    assert.strictEqual(C.seccionDeMov(mov('VIATICOS MAYOREO', 'GASTO'), sec), 'gasto');
+    const catDe = C.buscadorDeCat(orden);
+    assert.strictEqual(catDe('VIATICOS MAYOREO', 'INGRESO').group_id, 'g-oi');
+    assert.strictEqual(catDe('VIATICOS MAYOREO', 'GASTO').group_id, 'g-may');
+    assert.strictEqual(catDe('VIATICOS MAYOREO').group_id, 'g-may', 'sin tipo, la de gasto: la misma que decide la sección');
+  }
+});
+
+test('Reporte Financiero: ni el nombre ni lo guardado convierten un ingreso en gasto, ni al revés', () => {
+  const sec = C.seccionador([{ nombre: 'VENTA DE BOLSA', tipo: 'INGRESO' }, { nombre: 'BOLSA', tipo: 'GASTO' }], [],
+    { REEMBOLSO: 'gasto', RECUPERACION: 'costo', COMISIONES: 'ingreso', FLETE: 'costo' });
+  for (const n of ['VENTA DE BOLSA', 'REEMBOLSO', 'RECUPERACION']) assert.strictEqual(C.seccionDeMov(mov(n, 'INGRESO'), sec), 'ingreso', n);
+  assert.strictEqual(C.seccionDeMov(mov('COMISIONES', 'GASTO'), sec), 'gasto');
+  assert.strictEqual(C.seccionDeMov(mov('BOLSA', 'GASTO'), sec), 'costo');
+  assert.strictEqual(C.seccionDeMov(mov('FLETE', 'GASTO'), sec), 'costo');
+});
+
+test('panel de configurar: lo que solo es ingreso no cae en costo ni gastos; un gasto no cae en ingresos', () => {
+  assert.strictEqual(C.segunTipo('costo', false), 'ingreso');
+  assert.strictEqual(C.segunTipo('gasto', false), 'ingreso');
+  assert.strictEqual(C.segunTipo('ingreso', true), 'gasto');
+  assert.strictEqual(C.segunTipo('costo', true), 'costo');
+  assert.strictEqual(C.segunTipo('transfer', true), 'transfer');
+  assert.strictEqual(C.segunTipo('transfer', false), 'transfer');
+});
+
+test('cada movimiento pesa igual en el FLUJO del reporte que en totales (sin los que no mueven saldo)', () => {
+  const todas = dobleViaticos.concat(cats, [{ nombre: 'VENTA DE BOLSA', tipo: 'INGRESO' }, { nombre: 'PRESTAMO', tipo: 'GASTO' }]);
+  const nombres = ['VIATICOS MAYOREO', 'VENTA DE BOLSA', 'MERCANCIA', 'PRESTAMO', 'DEPOSITO EFECTIVO', 'SIN DAR DE ALTA', '', 'SIN CATEGORÍA', C.TRANSFERENCIA];
+  const signo = { ingreso: 1, costo: -1, gasto: -1 };
+  for (const clase of [null, 'ingreso', 'costo', 'gasto', 'transfer']) {
+    const conf = clase && Object.fromEntries(nombres.map(n => [n || 'SIN CATEGORÍA', clase]));
+    const sec = C.seccionador(todas, gruposDobles, conf), es = C.detector(todas, gruposDobles, conf);
+    for (const categoria of nombres) for (const tipo of ['INGRESO', 'GASTO']) for (const extra of [{}, { afecta_saldo: 0 }, { transfer_id: 't-1' }]) {
+      const m = mov(categoria, tipo, extra);
+      const esperado = C.totales(extra.afecta_saldo === 0 ? [] : [m], es).neto;
+      assert.strictEqual((signo[C.seccionDeMov(m, sec)] || 0) * m.monto, esperado, JSON.stringify({ clase, ...m }));
+    }
+  }
 });
